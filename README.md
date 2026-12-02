@@ -25,6 +25,8 @@ Use the game's interaction button when Story guides you to a door, switch or per
 
 The mod follows the game's Text Language setting. French, German, Spanish (Spain), Japanese, Korean, Simplified Chinese and Traditional Chinese use the screen reader for displayed subtitles and audio descriptions. English audio descriptions use recordings.
 
+In 0.2.85, Water Shrine guidance can recover from detours near the basin stairs, floating crates, and lower lift. Story leads to the upper pedestal and the Water Crystal chamber. [0.2.85 beta notes](docs/release-notes-0.2.85.md)
+
 In 0.2.84, Objects and Exits cover more of the Water Shrine and Cave of Waters. This beta adds descriptions for Esper summons, Vision finishers and three story scenes. Reset Battle Descriptions in Accessibility Options lets you hear recorded battle descriptions again on the loaded save. [0.2.84 beta notes](docs/release-notes-0.2.84.md)
 
 In 0.2.83, Story guides you from the Dwarven Forge entrance to the lift, then to Borin after the ride. [0.2.83 beta notes](docs/release-notes-0.2.83.md)
