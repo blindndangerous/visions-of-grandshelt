@@ -2116,6 +2116,10 @@ bool shrine_basin_boat(UObject* target) {
     return is(target,L"/Script/mucha.CPP_MapGimmick_Object_Raft")&&read<int>(target,L"m_UniqueId")==70&&
         water_shrine_world(target);
 }
+bool shrine_lower_save_point(UObject* target) {
+    return is(target,L"/Script/mucha.CPP_MapGimmick_SavePoint")&&read<int>(target,L"m_UniqueId")==9&&
+        water_shrine_world(target);
+}
 bool shrine_tower_ladder_base(UObject* target,Vec3 destination) {
     return is(target,L"/Script/mucha.CPP_MapGimmickLadder")&&read<int>(target,L"m_UniqueId")==76&&
         water_shrine_world(target)&&std::hypot(destination.x+740.,destination.y-12260.,destination.z-145.)<=5.;
@@ -2343,6 +2347,14 @@ bool leaves_laboratory_wall_contact(const CapsuleSweep& sweep,const CapsuleSweep
         (returning.component==leaving.component&&distance*(1.-returning.fraction)<=sweep.radius*.125));
 }
 
+bool water_shrine_stair_step(Vec3 from,Vec3 to) {
+    // The two stair runs double back between the basin floor and the east pedestal.
+    constexpr ActivationBox lower{{1700,15320,202},{180,470,115},0};
+    constexpr ActivationBox upper{{2050,14815,402},{165,930,115},0};
+    return (inside_box(lower,from)&&inside_box(lower,to))||
+        (inside_box(upper,from)&&inside_box(upper,to));
+}
+
 std::optional<Vec3> room_lane(const CapsuleSweep& sweep,const ActivationBox& bounds,Vec3 from,Vec3 to,double scale,
         std::size_t* remaining_probes=nullptr,std::string* diagnostic=nullptr,std::vector<Vec3>* lane_turns=nullptr,
         ShipyardAreaProbes* browse_probes=nullptr,WalkingLegProgress* progress=nullptr) {
@@ -2352,6 +2364,7 @@ std::optional<Vec3> room_lane(const CapsuleSweep& sweep,const ActivationBox& bou
     auto live=sweep.ground_probe(&contact);
     if(browse_probes&&!progress)live=browse_probes->bound(std::move(live),true);
     const bool siren=siren_tower_world(actor_world(sweep.pawn));
+    const bool water_shrine=water_shrine_world(sweep.pawn);
     const auto permit=[&] {
         if(progress&&!browse_probes->permit_probe())return false;
         if(!remaining_probes)return true;
@@ -2372,7 +2385,8 @@ std::optional<Vec3> room_lane(const CapsuleSweep& sweep,const ActivationBox& bou
             const auto floor=permit()?live.project(point):std::nullopt;
             if(diagnostic)*diagnostic="floor "+coordinates(point)+" result="+(floor?coordinates(*floor):"unavailable");
             return floor&&inside_box(bounds,*floor)?floor:std::nullopt;
-        },live.swept_floor_tolerance,[&](Vec3 a,Vec3 b){return siren&&siren_stair_step(a,b);}};
+        },water_shrine?std::optional<double>{sweep.step_height/scale}:live.swept_floor_tolerance,
+        [&](Vec3 a,Vec3 b){return (siren&&siren_stair_step(a,b))||(water_shrine&&water_shrine_stair_step(a,b));}};
     const auto direct=checked_walking_leg(from,to,scale,sweep.floor_z,local,progress);
     if(direct||!lane_turns||!contact||contact->penetrating||std::abs(contact->normal.z)>.1)return direct;
     // All earlier samples passed. Search from the last verified feet so
@@ -4541,16 +4555,19 @@ std::optional<NativeRoute> shrine_bridge_approach(UObject* pawn,UObject* target,
     };
     return verified_trigger_turns(pawn,target,start,bridge,turns,axes,scale,ground_check,path_id);
 }
-constexpr ActivationBox shrine_basin_east{{950,14830,306},{1330,1040,270},0};
+constexpr ActivationBox shrine_basin_east{{900,13840,306},{1380,2030,270},0};
 constexpr std::array shrine_basin_stairs{
     Vec3{400,14700,102.15},Vec3{400,14900,102.15},Vec3{1700,14900,102.15},
-    Vec3{1700,15620,302.15},Vec3{2050,15620,302.15},Vec3{2050,14000,502.15}
+    Vec3{1700,15620,302.15},Vec3{2050,15620,302.15},Vec3{2050,14110,502.15}
 };
 constexpr ActivationBox shrine_basin_west{{-1620,11315,304},{870,325,280},0};
 constexpr Vec3 basin_dock{ -2360,11325,102.15 },basin_upper{ -1050,11325,502.15 };
+constexpr ActivationBox shrine_lower_hall{{80,32100,-6498},{1080,460,100},0};
+constexpr double shrine_lower_walkway_y=32150.;
 std::optional<NativeRoute> shrine_dry_passage_approach(UObject* pawn,UObject* target,int passage,Vec3 start,
         WalkingAxes axes,double scale,bool ground_check,std::uint64_t path_id) {
     if(passage==4) {
+        if(start.y<13950&&start.z<310)return {}; // The lower alcove has a native path back to the arch.
         std::array<Vec3,shrine_basin_stairs.size()> turns;
         std::copy(shrine_basin_stairs.rbegin()+1,shrine_basin_stairs.rend(),turns.begin());
         turns.back()={-250,14700,102.15};
@@ -4572,15 +4589,14 @@ std::optional<NativeRoute> shrine_dry_passage_approach(UObject* pawn,UObject* ta
         return verified_trigger_turns(pawn,target,start,hall,turns,axes,scale,ground_check,path_id);
     }
     if(passage==16) {
-        constexpr ActivationBox hall{{210,32900,-1730},{1100,1050,275},0};
+        constexpr ActivationBox hall{{100,32825,-1730},{1210,1160,275},0};
         constexpr std::array turns{Vec3{-700,32150,-1597.85},Vec3{1000,32150,-1897.85}};
         return verified_trigger_turns(pawn,target,start,hall,turns,axes,scale,ground_check,path_id);
     }
     if(passage==17) {
         // The lift keeps the pawn's offset on its platform, outside the baked mesh.
-        constexpr ActivationBox hall{{150,32120,-6498},{1000,350,100},0};
-        constexpr std::array turns{Vec3{-760,32150,-6497.85},Vec3{1015,32150,-6497.85}};
-        return verified_trigger_turns(pawn,target,start,hall,turns,axes,scale,ground_check,path_id);
+        const std::array turns{Vec3{start.x,shrine_lower_walkway_y,start.z},Vec3{1015,shrine_lower_walkway_y,-6497.85}};
+        return verified_trigger_turns(pawn,target,start,shrine_lower_hall,turns,axes,scale,ground_check,path_id);
     }
     // Follow the dry sunken bridge down and back up before turning for the passage.
     constexpr ActivationBox hall{{-1550,31300,74},{970,1030,140},0};
@@ -4592,14 +4608,25 @@ std::optional<NativeRoute> shrine_dry_passage_approach(UObject* pawn,UObject* ta
 }
 constexpr ActivationBox shrine_crate_room{{535,60100,-95},{830,930,270},0};
 std::optional<NativeRoute> shrine_crate_walk(UObject* pawn,UObject* target,Vec3 start,Vec3 goal,
-        WalkingAxes axes,double scale,bool ground_check,std::uint64_t path_id,bool push_side) {
+        WalkingAxes axes,double scale,bool ground_check,std::uint64_t path_id,bool push_side,bool log_query) {
     if(!inside_box(shrine_crate_room,start)||(!push_side&&start.z>=-200.))return {};
     const auto sweep=capture_capsule_sweep(pawn);
     if(!sweep)return {};
     constexpr Vec3 upper{1070,60075,102.15},lower{20,60075,-289.85};
     if(push_side) {
-        const std::array turns{upper,lower,Vec3{20,60435,-289.85},Vec3{goal.x,60435,-289.85},goal};
-        return verified_walking_turns(*sweep,shrine_crate_room,start,turns,axes,scale,ground_check,path_id,.22);
+        constexpr Vec3 side_lane{20,60435,-289.85};
+        const Vec3 behind_crate{goal.x,60435,-289.85};
+        const auto diagnostic=log_query?"Water Shrine loose crate":"";
+        if(start.z< -200.&&start.x<side_lane.x&&start.y>=60560) {
+            // Cross behind the fixed row and turn from the clear right-hand aisle.
+            constexpr Vec3 row_end{320,60662,-289.85},right_aisle{320,60435,-289.85};
+            const std::array turns{Vec3{start.x,row_end.y,start.z},row_end,right_aisle,behind_crate,goal};
+            if(auto route=verified_walking_turns(*sweep,shrine_crate_room,start,turns,axes,
+                scale,ground_check,path_id,.22,1600,diagnostic))return route;
+        }
+        const std::array turns{upper,lower,side_lane,behind_crate,goal};
+        return verified_walking_turns(*sweep,shrine_crate_room,start,turns,axes,scale,ground_check,path_id,.22,
+            1600,diagnostic);
     }
     constexpr Vec3 prompt{1069,59522.49,102.15};
     const auto box=capture_interaction_box(target,pawn);
@@ -5479,15 +5506,34 @@ std::optional<NativeRoute> route_on_mesh(UObject* p,UObject* target,Vec3 destina
     }
     if(const auto passage=water_shrine_dry_passage(target))
         if(auto route=shrine_dry_passage_approach(p,target,*passage,*start,*axes,*scale,ground_check,path_id))return route;
+    if(shrine_lower_save_point(target)&&inside_box(shrine_lower_hall,*start)) {
+        const std::array turns{Vec3{start->x,shrine_lower_walkway_y,start->z},
+            Vec3{465,shrine_lower_walkway_y,-6497.85},Vec3{465,31765,-6497.85}};
+        if(auto route=verified_interaction_turns(p,target,*start,shrine_lower_hall,turns,
+            *axes,*scale,ground_check,path_id,log_query?"Water Shrine lower save point":""))return route;
+    }
     if(shrine_crate_push_goal(target,destination)) {
-        if(auto route=shrine_crate_walk(p,target,*start,destination,*axes,*scale,ground_check,path_id,true))return route;
+        if(auto route=shrine_crate_walk(p,target,*start,destination,*axes,*scale,ground_check,path_id,true,log_query))return route;
         return fail("A clear walking route to the side of the crate could not be verified.");
     }
     if(shrine_water_switch(target,54))
-        if(auto route=shrine_crate_walk(p,target,*start,destination,*axes,*scale,ground_check,path_id,false))return route;
-    if(shrine_water_switch(target,53))
+        if(auto route=shrine_crate_walk(p,target,*start,destination,*axes,*scale,ground_check,path_id,false,log_query))return route;
+    if(shrine_water_switch(target,53)) {
+        const auto diagnostic=log_query?"Water Shrine basin stairs":"";
+        if(start->y<13950&&start->z<310&&has_mesh&&inside_box(shrine_basin_east,*start)) {
+            // The native path can leave the chest alcove, but ends below the stairs.
+            constexpr auto stair_foot=shrine_basin_stairs[2];
+            auto path=direct_nav::find_path(direct_navigation_api(),p,library,mesh,*start,stair_foot);
+            if(path.valid&&path.points.size()>=2) {
+                path.points.erase(path.points.begin());
+                path.points.insert(path.points.end(),shrine_basin_stairs.begin()+3,shrine_basin_stairs.end());
+                if(auto route=verified_interaction_turns(p,target,*start,shrine_basin_east,path.points,
+                    *axes,*scale,ground_check,path_id,diagnostic))return route;
+            }
+        }
         if(auto route=verified_interaction_turns(p,target,*start,shrine_basin_east,shrine_basin_stairs,
-            *axes,*scale,ground_check,path_id))return route;
+            *axes,*scale,ground_check,path_id,diagnostic))return route;
+    }
     if(shrine_water_switch(target,52)) {
         constexpr std::array turns{basin_dock,basin_upper,Vec3{-1050,11245,502.15}};
         if(auto route=verified_interaction_turns(p,target,*start,shrine_basin_west,turns,*axes,*scale,ground_check,path_id))return route;
@@ -7328,7 +7374,7 @@ NavigationFrame UnrealReader::navigation_frame(resonance::unreal::UObject* pawn,
         shrine_bridge||shrine_crate||shrine_water_switch(live_target,54)||shrine_water_switch(live_target,53)||
         shrine_water_switch(live_target,52)||shrine_basin_boat(live_target)||
         shrine_tower_ladder_base(live_target,active_target_->position)||
-        shrine_lower_ladder_top(live_target,active_target_->position)||
+        shrine_lower_ladder_top(live_target,active_target_->position)||shrine_lower_save_point(live_target)||
         olderion_tree_local(live_target)||olderion_bridge_soldier(live_target)||olderion_arsha_trigger(live_target)||
         olderion_harbor_check(live_target)||zoldaad_dungeon_castle_exit(live_target)||
         zoldaad_factory_maze_pedestal(live_target)||zoldaad_factory_upper_ladder(live_target,active_target_->position)||

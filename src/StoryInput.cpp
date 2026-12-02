@@ -1029,6 +1029,10 @@ std::optional<StoryShrineBridgeRoute> checked_shrine_bridge(UObject* pawn,UObjec
         turns.insert(turns.end(),shrine_basin_walkway.rbegin(),shrine_basin_walkway.rend());
     else {
         if(leg.bridge==ShrineBridge::CrateRoom)turns.push_back(leg.returning?Vec3{-40,60886,102.15}:Vec3{-36,59825,102.15});
+        if(leg.bridge==ShrineBridge::BasinLong&&!leg.returning) {
+            turns.push_back({2050,14200,502.15});
+            turns.push_back({1785,14200,502.15});
+        }
         turns.push_back(leg.returning?bridge.far_bank:bridge.near_bank);
     }
     for(std::size_t i=0;i<crates.size();++i) {
@@ -1242,8 +1246,7 @@ bool capture_water_shrine_land(StorySnapshot& story,UObject* pawn,UObject* world
 
     if(basin&&room!=RoomWater::Unknown) {
         const auto deck=shrine_basin_deck(area,position);
-        const bool east_lower=area==13&&position.x>=-460&&position.y>=13950;
-        if(deck==BasinDeck::East||east_lower) {
+        if(shrine_basin_east_approach(area,position)) {
             if(room==RoomWater::High&&hall==HallWater::SecondDrop) {
                 story_step(story,"shrine-basin-bridge","The floating crates form a bridge between the upper walkways.");
                 return true;

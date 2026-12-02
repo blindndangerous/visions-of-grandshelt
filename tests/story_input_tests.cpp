@@ -375,6 +375,17 @@ void water_shrine_routes_follow_water_and_landings() {
         !shrine_ladder(13,shrine_tower,HallWater::SecondDrop,RoomWater::High),
         "the tower ladder is local to its dry landing");
     const Vec3 basin_pedestal{2035,13886,602};
+    const Vec3 basin_detour{1680,12114,102.15};
+    require(shrine_basin_east_approach(15,basin_detour)&&
+        shrine_basin_east_approach(13,{2143.62,14943.62,202.15})&&
+        shrine_basin_east_approach(13,{2038.668,15270.151,498.684})&&
+        !shrine_basin_east_approach(13,shrine_tower)&&
+        !shrine_basin_east_approach(13,west_dock),
+        "the east pedestal remains a Story step from the lower stairs and east chest alcove");
+    const auto detour_exit=water_shrine_gate(3180,15,basin_detour,HallWater::Drained,RoomWater::Low);
+    require(detour_exit&&detour_exit->id==4&&
+        !water_shrine_gate(3180,15,basin_detour,HallWater::Drained,RoomWater::High),
+        "the east alcove rejoins the dry exit only after the hall is drained");
     const auto basin_exit=water_shrine_gate(3180,14,basin_pedestal,HallWater::Drained,RoomWater::Low);
     require(basin_exit&&basin_exit->id==4&&basin_exit->point==16&&
         !water_shrine_gate(3180,14,basin_pedestal,HallWater::Drained,RoomWater::High),

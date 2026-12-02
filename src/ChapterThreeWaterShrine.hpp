@@ -33,6 +33,16 @@ inline BasinDeck shrine_basin_deck(int area,Vec3 position) {
     return BasinDeck::Other;
 }
 
+inline bool shrine_basin_east_approach(int area,Vec3 position) {
+    if(shrine_basin_deck(area,position)==BasinDeck::East)return true;
+    if(area!=13&&area!=14&&area!=15)return false;
+    if(!(position.x>=-460&&position.x<=2250&&position.y>=11850&&position.y<=15850&&
+        position.z>=65&&position.z<=720))return false;
+    // The native area stays on the basin floor partway up the east stairs.
+    if(area!=15&&position.x>=1450&&position.y>=13950)return true;
+    return area!=14&&position.z<=465&&(position.y>=13950||position.x>=1470);
+}
+
 inline bool shrine_hall_lowered(HallWater water) {
     return water==HallWater::FirstDrop||water==HallWater::SecondDrop||water==HallWater::Drained;
 }
@@ -128,9 +138,7 @@ inline std::optional<GateLeg> water_shrine_gate(int phase,int area,Vec3 position
     if(area==13&&position.x<-1980&&position.y>=12720&&position.y<=13350&&position.z<420)
         return GateLeg{14,3110,17,"shrine-basin-side-exit","Passage back to the central hall",
             "Return to the central hall through the arch on this platform."};
-    const bool basin_exit_deck=(area==13&&position.x>=-460&&position.y>=13950)||
-        shrine_basin_deck(area,position)==BasinDeck::East;
-    if(basin_exit_deck&&water==HallWater::Drained&&room==RoomWater::Low)
+    if(shrine_basin_east_approach(area,position)&&water==HallWater::Drained&&room==RoomWater::Low)
         return GateLeg{4,3110,16,"shrine-basin-exit","Passage back to the central walkway",
             "Return through the arch to the lower stairs in the central hall."};
     if(area==6)return GateLeg{17,3110,19,"shrine-lower-arch","Arch beyond the lower save point",
