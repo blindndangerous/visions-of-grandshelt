@@ -13,13 +13,17 @@ using namespace resonance::area_input_detail;
 namespace {
 void require(bool ok,const char* why){if(!ok)throw std::runtime_error(why);}
 void town_interactions_match_placements() {
-    int boards=0,streetcars=0,warps=0;
+    int boards=0,streetcars=0,warps=0,house_prompts=0;
     for(const auto& item:town_interactions::placements) {
         require(town_interactions::find(item.actor_path,item.id)==&item,
             "each supported interaction resolves to its unique native placement");
         require(town_interactions::find(item.actor_path,item.id+1000)==nullptr,
             "the actor path alone does not prove identity");
-        if(item.interaction==7) {
+        if(item.map==2000) {
+            ++house_prompts;
+            require((item.id==39||item.id==40)&&item.interaction==4&&item.category==2&&item.event_id.empty(),
+                "the house checks use Objects and require a currently offered native event");
+        } else if(item.interaction==7) {
             ++boards;
             require(item.category==2&&item.event_id.empty(),"boards use Objects and the current native notice");
         } else {
@@ -31,7 +35,7 @@ void town_interactions_match_placements() {
             }
         }
     }
-    require(boards==8&&streetcars==5&&warps==4,"the verified town placements are covered");
+    require(boards==8&&streetcars==5&&warps==4&&house_prompts==2,"the verified town placements are covered");
 }
 struct Candidate { TargetSnapshot snapshot; double distance{}; Vec3 position; };
 Candidate candidate(const char* id,Vec3 origin,Vec3 position) {

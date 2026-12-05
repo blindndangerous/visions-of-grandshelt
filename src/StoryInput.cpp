@@ -1948,6 +1948,23 @@ bool capture_chapter_four_legs(StorySnapshot& story,UObject* pawn,UObject* world
                 "Follow the stairway to the rooftop."});
         }
     }
+    if(map==3140&&*phase==4170&&goal_at(3140)) {
+        const auto position=getter<Vec3>(pawn,L"K2_GetActorLocation");
+        if(position&&position->z<-300.) {
+            const auto registry=registered_story_gimmicks(world);
+            auto* ladder=registered_gimmick(registry,world,7,L"/Script/mucha.CPP_MapGimmickLadder");
+            if(is_zoldaad_tunnel_ladder(ladder))
+                if(const auto point=story_ladder_approach(pawn,ladder,false)) {
+                    constexpr auto key="tunnel-castle-ladder";
+                    story_step(story,key,"Follow the tunnel to the ladder and climb to the castle passage.");
+                    story_step_actor(story,ladder,*point,key,"Ladder to the castle passage");
+                    story.destinations.back().interactable=false;
+                    return true;
+                }
+            story.unavailable_reason=tr("The ladder into the castle passage could not be verified.");
+            return true;
+        }
+    }
     for(const auto& leg:chapter_four::field_legs)
         if(leg.map==map&&leg.phase==*phase&&goal_at(leg.goal))return gate(leg.gate);
     const auto stop=std::find_if(chapter_four::streetcar_stops.begin(),chapter_four::streetcar_stops.end(),

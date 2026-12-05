@@ -989,6 +989,13 @@ void burning_castle_uses_the_current_floor_and_rescue_objective() {
         "the top of the ladder leads onward into the east wing");
     require(burning_castle_leg(3020,1001,1110,5,{-10925,5800,1182.15})==BurningCastleLeg::KingChamber,
         "the east wing leads to the king's chamber");
+    require(burning_castle_leg(3020,1001,1110,4,{-13316.606,6743.749,502.15})==BurningCastleLeg::KingChamber&&
+        burning_castle_leg(3020,1001,1110,4,{-13704.616,343.248,645.707})==BurningCastleLeg::KingChamber,
+        "the lower treasure room and return stair use the east wing route to the king");
+    require(burning_castle_leg(3020,1001,1110,-1,{-13389.57,-337.14,826.39})==BurningCastleLeg::KingChamber,
+        "the king's chamber stays selected through the east stair's area boundary");
+    require(!burning_castle_leg(3020,1001,1110,4,{-13316.606,6743.749,140.}),
+        "geometry below the east treasure floor is outside the walking leg");
     require(!burning_castle_leg(3020,1001,1120,2,{-31797,0,22.15})&&
         !burning_castle_leg(2014,1001,1110,2,{-31797,0,22.15})&&
         !burning_castle_leg(3020,1002,1110,2,{-31797,0,22.15}),

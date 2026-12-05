@@ -3750,6 +3750,32 @@ std::optional<NativeRoute> verified_trigger_turns(UObject* pawn,UObject* target,
     return verified_walking_turns(*sweep,bounds,start,turns,axes,scale,ground_check,path_id,approach->arrival_metres,
         probes,diagnostic,repair_corner);
 }
+std::optional<NativeRoute> grandshelt_world_gate_approach(UObject* pawn,UObject* target,Vec3 start,
+        WalkingAxes axes,double scale,bool ground_check,std::uint64_t path_id) {
+    if(read<int>(target,L"m_UniqueId")!=2||
+       path(target)!=L"/Game/Map/Wld/GD/Wld_GD.Wld_GD:PersistentLevel.BP_MapTransitionTrigger_C_2")return {};
+    // Skirt the west side of the crest, then step into the live entrance trigger.
+    constexpr ActivationBox lane{{12680.,20460.,100.},{250.,490.,125.},0.};
+    constexpr std::array turns{Vec3{12619.,20350.,74.56},Vec3{12619.,20707.,132.99},
+        Vec3{12659.,20702.,139.98}};
+    return verified_trigger_turns(pawn,target,start,lane,turns,axes,scale,ground_check,path_id,620);
+}
+std::optional<NativeRoute> mitra_world_gate_approach(UObject* pawn,UObject* target,Vec3 start,
+        WalkingAxes axes,double scale,bool ground_check,std::uint64_t path_id) {
+    if(read<int>(target,L"m_UniqueId")!=1||
+       path(target)!=L"/Game/Map/Wld/GD/Wld_GD.Wld_GD:PersistentLevel.BP_MapTransitionTrigger_C_1")return {};
+    // Approach the live gate along either side of the road. The baked shortcut
+    // into the hillside can stop the player within metres of the trigger.
+    constexpr ActivationBox west_road{{16545.,21922.,-20.},{140.,272.,90.},0.};
+    constexpr std::array west_turns{Vec3{16513.,21960.,-44.},Vec3{16513.,21790.,-51.},
+        Vec3{16533.,21763.,-53.6}};
+    if(auto route=verified_trigger_turns(pawn,target,start,west_road,west_turns,axes,scale,ground_check,path_id,480))
+        return route;
+    constexpr ActivationBox east_road{{16790.,21512.,-12.},{190.,200.,95.},0.};
+    constexpr std::array east_turns{Vec3{16791.,21479.,-28.7},Vec3{16671.,21608.,-52.6}};
+    return verified_trigger_turns(pawn,target,start,east_road,east_turns,axes,scale,ground_check,path_id,480);
+}
+
 std::optional<NativeRoute> mozul_station_approach(UObject* pawn,UObject* target,Vec3 start,
         WalkingAxes axes,double scale,bool ground_check,std::uint64_t path_id) {
     if(!mozul_world_entrance(target))return {};
@@ -3856,11 +3882,18 @@ std::optional<NativeRoute> olderion_south_approach(UObject* pawn,UObject* target
     return verified_trigger_turns(pawn,target,start,road,turns,axes,scale,ground_check,path_id,2400);
 }
 std::optional<direct_nav::Path> join_verified_walking_prefix(UObject* pawn,UObject* system,UObject* mesh,
-        std::vector<Vec3> points,Vec3 goal,double scale) {
+        std::vector<Vec3> points,Vec3 goal,double scale,const CapsuleSweep* sweep=nullptr) {
     if(points.size()<2||!current_walking_mesh(pawn,system,mesh))return {};
     auto onward=direct_nav::find_path(direct_navigation_api(),pawn,system,mesh,points.back(),goal);
-    if(!onward.valid||onward.points.empty()||
-       std::hypot(onward.points.front().x-points.back().x,onward.points.front().y-points.back().y)>scale*.05)return {};
+    if(!onward.valid||onward.points.empty())return {};
+    const auto join=onward.points.front();
+    const auto gap=std::hypot(join.x-points.back().x,join.y-points.back().y);
+    if(gap>scale*.05) {
+        if(!sweep||gap>scale*.65)return {};
+        const auto floor=checked_walking_leg(points.back(),join,scale,sweep->floor_z,sweep->ground_probe());
+        if(!floor||std::abs(floor->z-join.z)>sweep->step_height)return {};
+        points.push_back(*floor);
+    }
     points.insert(points.end(),onward.points.begin()+1,onward.points.end());
     onward.points=std::move(points);
     onward.offset_points.clear();
@@ -4451,6 +4484,143 @@ std::vector<Vec3> walking_lane_suffix(Vec3 start,std::span<const Vec3> walkway,d
     }
     return points;
 }
+std::optional<NativeRoute> zoldaad_tunnel_ladder_crossing(UObject* pawn,UObject* ladder,UObject* library,UObject* mesh,
+        Vec3 start,WalkingAxes axes,double scale,bool ground_check,std::uint64_t path_id,bool log_query) {
+    const auto fail=[&](const char* reason)->std::optional<NativeRoute> {
+        if(log_query)log(std::string("NAV tunnel ladder: ")+reason+" from="+coordinates(start));
+        return {};
+    };
+    if(start.y<500.||start.z>-300.||!current_walking_mesh(pawn,library,mesh))return {};
+    const auto box=capture_interaction_box(ladder,pawn);
+    const auto sweep=box?capture_capsule_sweep(pawn):std::nullopt;
+    if(!sweep)return fail("live landing or walking capsule unavailable");
+    // At this chapter's open passage, the two native meshes still end on
+    // opposite sides of the old gate. Join the verified walking strips.
+    constexpr ActivationBox passage{{-2528.,665.,-598.},{140.,250.,90.},0.};
+    constexpr Vec3 near_side{-2539.,802.,-598.},far_side{-2528.,470.,-598.};
+    std::vector<Vec3> points{start};
+    if(!inside_box(passage,start)) {
+        auto prefix=direct_nav::find_path(direct_navigation_api(),pawn,library,mesh,start,near_side);
+        if(!prefix.valid||prefix.points.size()<2)return fail("near side is unreachable");
+        points=std::move(prefix.points);
+    }
+    const auto support=sweep->ground_probe().project(points.back());
+    const auto crossing=support?room_lane(*sweep,passage,*support,far_side,scale):std::nullopt;
+    if(!crossing)return fail("open passage lacks continuous support");
+    auto onward=interaction_route_on_mesh(*sweep,library,mesh,*crossing,*box,box->center.z,scale,false,{},true);
+    if(!onward||onward->path.points.size()<2||
+       std::hypot(onward->path.points.front().x-crossing->x,onward->path.points.front().y-crossing->y)>scale*.06)return fail("the ladder landing cannot be joined from the far side");
+    points.back()=*support;
+    points.push_back(*crossing);
+    points.insert(points.end(),onward->path.points.begin()+1,onward->path.points.end());
+    return walk_on_live_floor(pawn,library,mesh,std::move(points),axes,scale,ground_check,path_id,onward->arrival_metres);
+}
+std::optional<direct_nav::Path> burning_castle_east_return(UObject* pawn,UObject* system,UObject* mesh,
+        Vec3 start,Vec3 goal,double scale,bool log_query) {
+    if(!burning_castle_world(actor_world(pawn))||goal.x<-12400.||goal.z<1000.||
+       std::abs(start.z-402.15)>65.)return {};
+    auto prefix=std::vector<Vec3>{start};
+    if(start.x>-13580.&&start.x<-13080.&&start.y>=6270.&&start.y<=7180.) {
+        // Leave the treasure alcove beside the chest before turning down the hall.
+        prefix.push_back({-13585.,start.y,402.15});
+    } else if(start.x>=-14815.&&start.x<-13800.&&start.y>=-560.&&start.y<=1175.&&
+              (start.y>=540.||start.x<-14655.)) {
+        // Pass the end of the landing rail before turning back toward the stairs.
+        if(std::abs(start.x+14742.)>scale*.15)prefix.push_back({-14742.,start.y,402.15});
+        prefix.push_back({-14742.,-642.,402.15});
+    } else return {};
+    const auto sweep=capture_capsule_sweep(pawn);
+    if(!sweep)return {};
+    const auto probe=sweep->ground_probe();
+    for(std::size_t i=1;i<prefix.size();++i) {
+        const auto floor=checked_walking_leg(prefix[i-1],prefix[i],scale,sweep->floor_z,probe);
+        if(!floor) {
+            if(log_query)log("NAV castle return floor rejected from="+coordinates(prefix[i-1])+" to="+coordinates(prefix[i]));
+            return {};
+        }
+        prefix[i]=*floor;
+    }
+    auto route=join_verified_walking_prefix(pawn,system,mesh,std::move(prefix),goal,scale,&*sweep);
+    if(log_query)log(std::string("NAV castle return ")+(route?"joined native route":"native rejoin unavailable")+
+        " from="+coordinates(start)+" goal="+coordinates(goal));
+    return route;
+}
+std::optional<direct_nav::Path> grandshelt_courtyard_departure(UObject* pawn,UObject* system,UObject* mesh,
+        Vec3 start,Vec3 goal,double scale,bool log_query) {
+    if(path(actor_world(pawn))!=L"/Game/Map/Town/01Gra/01Gra_01/Town_01Gra_01_PL.Town_01Gra_01_PL"||
+       start.x>=5532.||goal.x<=5900.)return {};
+    constexpr ActivationBox courtyard{{3638.,610.,2.25},{2180.,1200.,110.},0.};
+    if(!inside_box(courtyard,start))return {};
+    // The baked polygons cut through the hedge borders. Use the open aisle
+    // along the east side of the fountain and reconnect past the far hedge.
+    constexpr std::array lane{Vec3{1968.,479.,2.25},Vec3{1968.,1336.,2.25},
+        Vec3{4250.,1336.,2.25},Vec3{4250.,1459.42,2.25},Vec3{5389.,1459.42,2.25},
+        Vec3{5389.14,304.14,2.25},Vec3{5707.72,304.14,2.25}};
+    auto prefix=walking_lane_suffix(start,lane,scale,.70);
+    if(prefix.empty()&&start.y<1400.) {
+        // Recover from either hedge when the player walks toward its centre.
+        if(start.x<2020.)prefix={start,{start.x,1336.,2.25}};
+        else if(start.x>=4150.&&start.x<4770.)prefix={start,{4250.,start.y,2.25},{4250.,1336.,2.25}};
+        if(!prefix.empty()) {
+            const auto lane_tail=std::span(lane).subspan(start.x<2020.?1:2);
+            prefix.insert(prefix.end(),lane_tail.begin(),lane_tail.end());
+        }
+    }
+    const auto sweep=prefix.size()>=2?capture_capsule_sweep(pawn):std::nullopt;
+    if(!sweep)return {};
+    const auto probe=sweep->ground_probe();
+    for(std::size_t i=1;i<prefix.size();++i) {
+        const auto floor=checked_walking_leg(prefix[i-1],prefix[i],scale,sweep->floor_z,probe);
+        if(!floor||!inside_box(courtyard,*floor)) {
+            if(log_query)log("NAV capital courtyard floor rejected from="+coordinates(prefix[i-1])+" to="+coordinates(prefix[i]));
+            return {};
+        }
+        prefix[i]=*floor;
+    }
+    auto route=join_verified_walking_prefix(pawn,system,mesh,std::move(prefix),goal,scale,&*sweep);
+    if(log_query)log(std::string("NAV capital courtyard ")+(route?"joined native route":"native rejoin unavailable")+
+        " from="+coordinates(start)+" goal="+coordinates(goal));
+    return route;
+}
+std::optional<direct_nav::Path> grandshelt_castle_steps(UObject* pawn,UObject* target,UObject* system,
+        UObject* mesh,Vec3 start,Vec3 goal,double scale) {
+    if(start.x<8950.||start.x>9700.||std::abs(start.y)<scale*.40||std::abs(start.y)>380.||
+       std::abs(start.z-2.25)>25.||read<int>(target,L"m_UniqueId")!=1||
+       path(target)!=L"/Game/Map/Town/01Gra/01Gra_01/GD/Town_01Gra_01_GD.Town_01Gra_01_GD:PersistentLevel.BP_MapTransitionTrigger_C_4")
+        return {};
+    // Line up with the stairs before walking between the two guards.
+    const auto sweep=capture_capsule_sweep(pawn);
+    const auto center=sweep?checked_walking_leg(start,{start.x,0.,2.25},scale,sweep->floor_z,sweep->ground_probe()):std::nullopt;
+    return center?join_verified_walking_prefix(pawn,system,mesh,{start,*center},goal,scale,&*sweep):std::nullopt;
+}
+
+std::optional<direct_nav::Path> mitra_bridge_departure(UObject* pawn,UObject* system,UObject* mesh,
+        Vec3 start,Vec3 goal,double scale,bool log_query) {
+    // Follow the deck between its rails. The native corner goes into the
+    // near-side rail when approaching the pickups across the river.
+    if(!world_map(actor_world(pawn))||goal.x>=16150.||goal.x<12800.||
+       goal.y<21100.||goal.y>23500.||start.x<16026.||start.x>16745.||
+       start.y<22090.||start.y>23130.)return {};
+    constexpr std::array bridge{Vec3{16652.47,22105.,-8.},Vec3{16652.47,22313.24,40.64},
+        Vec3{16652.47,22485.61,84.82},Vec3{16563.50,22574.58,75.06},Vec3{16456.71,22681.38,58.89},
+        Vec3{16207.87,22930.22,84.72},Vec3{16026.20,23111.90,83.64}};
+    auto points=walking_lane_suffix(start,bridge,scale,.38);
+    const auto sweep=points.size()>=2?capture_capsule_sweep(pawn):std::nullopt;
+    if(!sweep)return {};
+    const auto probe=sweep->ground_probe();
+    for(std::size_t i=1;i<points.size();++i) {
+        const auto floor=checked_walking_leg(points[i-1],points[i],scale,sweep->floor_z,probe);
+        if(!floor) {
+            if(log_query)log("NAV Mitra bridge floor rejected from="+coordinates(points[i-1])+" to="+coordinates(points[i]));
+            return {};
+        }
+        points[i]=*floor;
+    }
+    auto route=join_verified_walking_prefix(pawn,system,mesh,std::move(points),goal,scale,&*sweep);
+    if(route&&log_query)log("NAV Mitra bridge route from="+coordinates(start)+" goal="+coordinates(goal));
+    return route;
+}
+
 std::optional<direct_nav::Path> felicitas_ruins_departure(UObject* pawn,UObject* system,UObject* mesh,
         Vec3 start,Vec3 goal,double scale) {
     constexpr ActivationBox shoulder{{4720.,13940.,30.},{215.,250.,55.},0};
@@ -5180,6 +5350,10 @@ std::optional<NativeRoute> route_on_mesh(UObject* p,UObject* target,Vec3 destina
         }
     }
     if(!scale)return fail("The area's distance scale is unavailable.");
+    if(transition&&world_map(world)) {
+        if(auto route=grandshelt_world_gate_approach(p,target,*start,*axes,*scale,ground_check,path_id))return route;
+        if(auto route=mitra_world_gate_approach(p,target,*start,*axes,*scale,ground_check,path_id))return route;
+    }
     if(!room&&town_collision&&actor_world(target)==world) {
         if(felicitas_world(world))room=felicitas_floor(*start);
         else if(kol_village_world(world)&&inside_box(kol_street,*start))room=kol_street;
@@ -5187,6 +5361,8 @@ std::optional<NativeRoute> route_on_mesh(UObject* p,UObject* target,Vec3 destina
             room=nearby_town_floor(*start,destination,*scale);
         if(!room)return {};
     }
+    if(is_zoldaad_tunnel_ladder(target))
+        if(auto route=zoldaad_tunnel_ladder_crossing(p,target,library,mesh,*start,*axes,*scale,ground_check,path_id,log_query))return route;
     if(is_town_ladder(target)||is_thunderclap_ladder(target)) {
         const auto landing=room?room:felicitas_world(world)?felicitas_floor(*start):std::nullopt;
         if(auto route=town_ladder_landing_route(p,target,library,mesh,*start,*axes,*scale,ground_check,path_id,landing))
@@ -6258,8 +6434,38 @@ std::optional<NativeRoute> route_on_mesh(UObject* p,UObject* target,Vec3 destina
             }
         }
     }
+    auto capital_departure=grandshelt_courtyard_departure(p,library,mesh,*start,native.points.back(),*scale,log_query);
+    if(!capital_departure&&transition)
+        capital_departure=grandshelt_castle_steps(p,target,library,mesh,*start,native.points.back(),*scale);
+    bool capital_detour=false;
+    if(capital_departure) {
+        auto& departure=*capital_departure;
+        const auto verified_end=box?box_endpoint(departure):std::nullopt;
+        if(!box||verified_end) {
+            native=std::move(departure);
+            if(verified_end)arrival_metres=verified_end->arrival_metres;
+            capital_detour=true;
+        }
+    }
     std::size_t bypass_rejoin{};
-    if(swept_default&&(earth_shrine_exterior(world)||wind_shrine_world(world))) {
+    if(auto departure=burning_castle_east_return(p,library,mesh,*start,native.points.back(),*scale,log_query)) {
+        const auto verified_end=box?box_endpoint(*departure):std::nullopt;
+        if(!box||verified_end) {
+            native=std::move(*departure);
+            if(verified_end)arrival_metres=verified_end->arrival_metres;
+        }
+    }
+    if(swept_default&&(ground_check||log_query)&&is(target,L"/Script/mucha.CPP_MapGimmick_FieldItem")) {
+        if(auto crossing=mitra_bridge_departure(p,library,mesh,*start,native.points.back(),*scale,log_query)) {
+            const auto verified_end=box?box_endpoint(*crossing):std::nullopt;
+            if(!box||verified_end) {
+                native=std::move(*crossing);
+                if(verified_end)arrival_metres=verified_end->arrival_metres;
+            }
+        }
+    }
+    if(swept_default&&(earth_shrine_exterior(world)||wind_shrine_world(world)||
+       (world_map(world)&&is(target,L"/Script/mucha.CPP_MapGimmick_FieldItem")&&(ground_check||log_query)))) {
         if(auto departure=route_around_start_contact(p,library,mesh,*start,native,*scale,bypass_rejoin)) {
             native=std::move(*departure);
             if(log_query)log("NAV collision-proven departure from live feet target="+utf8(path(target))+
@@ -6275,7 +6481,7 @@ std::optional<NativeRoute> route_on_mesh(UObject* p,UObject* target,Vec3 destina
             const auto swept_prefix=surveyed_turn_prefix?surveyed_turn_prefix:(approach?approach->lift_prefix:0);
             const bool harbor_stair=grandport_world(world)&&grandport_stair_step(*start,*start);
             const auto proof=elder_door?GroundProof::CapsuleSweep:swept_prefix?GroundProof::CapsulePrefix:
-                (swept_default||centered_spiral||tunnel_exit||castle_stairs||burning_castle_world(world)||
+                (swept_default||capital_detour||centered_spiral||tunnel_exit||castle_stairs||burning_castle_world(world)||
                  siren_tower_passage(target)||tower_lift||harbor_stair)?
                     GroundProof::CapsuleSweep:GroundProof::MeshFirst;
             ground=ordinary_ground_path(p,library,mesh,snapshot,path_id,policy->budget,ground_reason,bypass_rejoin,
@@ -7472,7 +7678,7 @@ NavigationFrame UnrealReader::navigation_frame(resonance::unreal::UObject* pawn,
     }
     if(!navigation_door_approach_&&is(live_target,L"/Script/mucha.CPP_MapGimmickLadder")&&
        (story_target(target_id_)||is_town_ladder(live_target)||is_thunderclap_ladder(live_target)||is_mobliz_ladder(live_target)||
-        is_wind_shrine_ladder(live_target)||is_water_dungeon_ladder(live_target)||
+        is_wind_shrine_ladder(live_target)||is_water_dungeon_ladder(live_target)||is_zoldaad_tunnel_ladder(live_target)||
         sanctissimus_pot_ladder(live_target,active_target_->position))) {
         const auto axes=navigation_path_.valid?std::optional<WalkingAxes>{{navigation_path_.right,navigation_path_.up}}:
             walking_input_axes(pawn);

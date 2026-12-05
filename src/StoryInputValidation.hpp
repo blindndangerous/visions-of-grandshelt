@@ -26,7 +26,14 @@ inline std::optional<BurningCastleLeg> burning_castle_leg(int map,int quest,std:
         if(position.x<-27200.&&position.z<1200.)return BurningCastleLeg::UpperLadder;
         if(position.x<-22000.)return BurningCastleLeg::EastWing;
     }
-    if((area==3||area==5||area==8)&&position.x>-16000.&&position.x<-10000.&&position.z>850.)
+    // The east treasure rooms return through the stairway to the king's doors.
+    // The area also contains lower geometry beneath the walkable treasure floor.
+    const bool lower_east_floor=area==4&&position.z>=450.;
+    const bool upper_east_floor=(area==3||area==5||area==8)&&position.z>850.;
+    // The stairway crosses the floor-reporting boundary before the upper landing.
+    const bool east_stair=position.x>=-14900.&&position.x<=-11600.&&position.y>=-1700.&&
+        position.y<=560.&&position.z>=450.&&position.z<=1320.;
+    if(east_stair||((lower_east_floor||upper_east_floor)&&position.x>-16000.&&position.x<-10000.))
         return BurningCastleLeg::KingChamber;
     return {};
 }

@@ -983,8 +983,9 @@ std::vector<AreaTarget> scan(UObject* pawn,const std::string* only,const StorySp
         const auto category=town?town->category:info.category;
         const bool mountain_ladder=kind==AreaKind::Ladder&&is_thunderclap_ladder(actor);
         const auto* water_ladder=kind==AreaKind::Ladder?water_dungeon_ladder_label(actor):nullptr;
+        const bool tunnel_ladder=kind==AreaKind::Ladder&&is_zoldaad_tunnel_ladder(actor);
         const bool ladder=kind==AreaKind::Ladder&&
-            (is_town_ladder(actor)||mountain_ladder||is_mobliz_ladder(actor)||is_wind_shrine_ladder(actor)||water_ladder);
+            (is_town_ladder(actor)||mountain_ladder||is_mobliz_ladder(actor)||is_wind_shrine_ladder(actor)||water_ladder||tunnel_ladder);
         const auto end=ladder?capture_interaction_box(actor,pawn):std::nullopt;
         if(ladder&&!end)return;
         const auto position=end?std::optional{end->center}:navigation_position(actor);
@@ -1013,6 +1014,7 @@ std::vector<AreaTarget> scan(UObject* pawn,const std::string* only,const StorySp
             object_appearance_label(kind,actor->GetClassPrivate()->GetNamePrivate().ToString(),object_state));
         if(town)label=tr(town->label);
         if(water_ladder)label=tr(water_ladder);
+        if(tunnel_ladder)label=tr("Ladder to the castle passage");
         if(mountain_ladder) {
             const auto ladder_id=read<int>(actor,L"m_UniqueId",808);
             label=tr(ladder_id==1?"Ladder between the main trail and middle ledge":
@@ -1588,6 +1590,12 @@ bool is_wind_shrine_ladder(UObject* actor) {
             L"PersistentLevel.BP_MapGimmick_Object_Ladderwood_C_1";
 }
 bool is_water_dungeon_ladder(UObject* actor) {return water_dungeon_ladder_label(actor)!=nullptr;}
+bool is_zoldaad_tunnel_ladder(UObject* actor) {
+    return native_kind(actor,AreaKind::Ladder)&&read<int>(actor,L"m_UniqueId",808)==7&&
+        path(actor)==L"/Game/Map/Dng/06Zol/06Zol_42/GD/Dng_06Zol_42_01_GD.Dng_06Zol_42_01_GD:"
+            L"PersistentLevel.BP_MapGimmick_Object_Ladderwood02_C_0";
+}
+
 
 std::optional<ActivationBox> capture_interaction_box(UObject* actor,UObject* pawn) {
     const auto player_overlap=[&](UObject* component)->std::optional<ActivationBox> {
@@ -1612,7 +1620,7 @@ std::optional<ActivationBox> capture_interaction_box(UObject* actor,UObject* paw
         return end?std::optional{end->box}:std::nullopt;
     }
     if((is_town_ladder(actor)||is_thunderclap_ladder(actor)||is_mobliz_ladder(actor)||is_wind_shrine_ladder(actor)||
-        is_water_dungeon_ladder(actor))&&
+        is_water_dungeon_ladder(actor)||is_zoldaad_tunnel_ladder(actor))&&
        actor_world(actor)==actor_world(pawn)&&
        byte_call(actor,L"GetGimmickCondition")==0) {
         const auto origin=navigation_position(pawn);
@@ -1682,7 +1690,7 @@ std::optional<ActivationBox> capture_interaction_box(UObject* actor,UObject* paw
 bool requires_checked_interaction_box(UObject* actor) {
     return town_interaction(actor)||mysidia_warp(actor)||is_town_ladder(actor)||research_lab_warp(actor)||research_lab_rope(actor)||
         is_thunderclap_ladder(actor)||thunderclap_rope_label(actor)||is_mobliz_ladder(actor)||is_wind_shrine_ladder(actor)||
-        is_water_dungeon_ladder(actor)||
+        is_water_dungeon_ladder(actor)||is_zoldaad_tunnel_ladder(actor)||
         research_lab_pickup_or_console(actor)||
         native_kind(actor,AreaKind::TreasureChest)||
         native_kind(actor,AreaKind::Door)||native_kind(actor,AreaKind::ElevatorCall)||native_kind(actor,AreaKind::Elevator)||

@@ -17,6 +17,10 @@ struct Placement {
 };
 
 inline constexpr std::array placements{
+    Placement{2000,39,L"/Game/Map/Town/01Gra/01Gra_20/EV/Town_01Gra_20_EV.Town_01Gra_20_EV:"
+        L"PersistentLevel.BP_MapGimmick_InteractEventTrigger_C_1",4,"Flower on the table",2,{}},
+    Placement{2000,40,L"/Game/Map/Town/01Gra/01Gra_20/EV/Town_01Gra_20_EV.Town_01Gra_20_EV:"
+        L"PersistentLevel.BP_MapGimmick_InteractEventTrigger_C_2",4,"Pickup in Rain's house",2,{}},
     // The Capital Market timetable inherits Check (4). The other timetables use Transition (34).
     Placement{2110,0,L"/Game/Map/Town/06Zol/06Zol_01/EV/Town_06Zol_01_01_EV.Town_06Zol_01_01_EV:"
         L"PersistentLevel.BP_MapGimmick_InteractEventTrigger_C_1",34,"Streetcar timetable",3,L"C04_06Zol_01_Choice"},
