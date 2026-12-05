@@ -44,4 +44,5 @@ NativeNavigationInput capture_navigation_input(resonance::unreal::UObject* contr
                                                bool controller_gate_only=false);
 // Default battle review keys are checked against the live remapping profile.
 bool battle_review_binding_available(const wchar_t* key);
+bool unassigned_review_key(const wchar_t* key);
 }

@@ -67,6 +67,9 @@ const BattleUnit* focused_enemy(const BattleFrame& f) {
     return focus&&focus->side==BattleSide::Enemy?focus:nullptr;
 }
 std::string targets(const BattleFrame& f,bool enemy_review=false){
+    if(!enemy_review&&f.choosing_target&&f.targets.size()==1)
+        if(const auto* focus=unit(f.units,f.targets.front());focus&&focus->side==BattleSide::Ally)
+            return target_details(f,*focus,false);
     if(enemy_review||!f.choosing_target||f.targets.size()==1)
         if(const auto* focus=focused_enemy(f))return target_details(f,*focus,false);
 
@@ -189,6 +192,21 @@ std::string BattleCore::review(const BattleFrame& f)const{
     if(acting)append(s,trf("Acting. {0}",{identity(*acting)}));
     append(s,targets(f));append(s,f.banner);append(s,f.unavailable_reason);
     return s.empty()?tr("Battle information is unavailable."):s;
+}
+std::string BattleCore::turn_order(const BattleFrame& f) const {
+    if(!f.active||f.prompt)return {};
+    const auto list=[](const std::vector<std::string>& names) {
+        std::string text;
+        for(const auto& name:names) {
+            if(!text.empty())text+=", ";
+            text+=name;
+        }
+        return text;
+    };
+    std::string result;
+    if(!f.turns.current.empty())append(result,trf("Turn order. {0}",{list(f.turns.current)}));
+    if(!f.turns.next.empty())append(result,trf("Next round. {0}",{list(f.turns.next)}));
+    return result.empty()?tr("Turn order is unavailable."):result;
 }
 std::string BattleCore::status(const BattleFrame& f, BattleStatusAction action) {
     if(!f.active||f.context.empty()) {

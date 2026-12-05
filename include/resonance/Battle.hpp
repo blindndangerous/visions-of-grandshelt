@@ -37,6 +37,10 @@ struct BattlePrompt {
     std::string text;
     std::string selection;
 };
+struct BattleTurnOrder {
+    std::vector<std::string> current;
+    std::vector<std::string> next;
+};
 struct BattleFrame {
     std::string context;
     bool active{};
@@ -49,6 +53,7 @@ struct BattleFrame {
     int focused_target{-1};
     std::optional<BattlePrompt> prompt;
     bool command_visible{};
+    BattleTurnOrder turns;
 };
 struct BattleEvent {
     std::string context;
@@ -69,6 +74,7 @@ public:
     std::vector<SpeechEvent> events(const BattleFrame&,const std::vector<BattleEvent>&);
     void interrupt_action(const BattleFrame&);
     std::string review(const BattleFrame&) const;
+    std::string turn_order(const BattleFrame&) const;
     std::string status(const BattleFrame&, BattleStatusAction);
     void reset();
 private:

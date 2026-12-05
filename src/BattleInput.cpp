@@ -4,6 +4,7 @@
 #include "resonance/Localization.hpp"
 #include "resonance/NativeBoundary.hpp"
 #include "resonance/NativeMetadata.hpp"
+#include "resonance/Speech.hpp"
 #include "BattleConditionLabels.hpp"
 #include "NativeUiPresentation.hpp"
 #include "StoryInputValidation.hpp"
@@ -481,6 +482,85 @@ Identity identity(UObject* vm,Letters& letters,bool level) {
     if(level)id.level=getter<int>(vm,L"GetLevel",L"/Script/mucha.CPP_VM_UnitParam:GetLevel",L"IntProperty").value_or(-1);
     return id;
 }
+BattleTurnOrder presented_turn_order(UObject* layout,UObject* manager,int actor,Letters& letters) {
+    constexpr auto timeline_class=L"/Game/UI/Battle/TimeLine/Widget/WBP_Btl_TimeLine.WBP_Btl_TimeLine_C";
+    constexpr auto current_class=L"/Game/UI/Battle/TimeLine/Widget/WBP_Btl_CurrentTurn.WBP_Btl_CurrentTurn_C";
+    constexpr auto turn_class=L"/Game/UI/Battle/TimeLine/Widget/WBP_Btl_Turn.WBP_Btl_Turn_C";
+    constexpr auto action_class=L"/Game/UI/Battle/TimeLine/Widget/WBP_Timeline_ActionUnit.WBP_Timeline_ActionUnit_C";
+    constexpr auto entry_class=L"/Game/UI/Battle/TimeLine/Widget/WBP_Btl_TimeLineEntry.WBP_Btl_TimeLineEntry_C";
+    constexpr auto unit_class=L"/Game/UI/Battle/TimeLine/Widget/WBP_Btl_TimeLineEntry_Unit.WBP_Btl_TimeLineEntry_Unit_C";
+    auto* timeline=member(layout,layout_class,L"WBP_Btl_TimeLine",timeline_class);
+    if(!timeline)timeline=designer_of_type(layout,timeline_class);
+    if(visible_top(timeline,layout,true)!=layout)return {};
+    auto* current=member(timeline,timeline_class,L"WBP_Btl_CurrentTurn",current_class);
+    auto* next=member(timeline,timeline_class,L"WBP_Btl_Turn_Next",turn_class);
+    const auto name_of=[&](UObject* vm,int id) {
+        if(!vm||id<0||read<int>(vm,unit_id)!=id||unit_vm(manager,id)!=vm)return std::string{};
+        auto who=identity(vm,letters,false);
+        if(!who.known||who.name.empty())return std::string{};
+        if(!who.letter.empty())who.name+=" "+who.letter;
+        return who.name;
+    };
+    const auto widgets=instances(L"WBP_Btl_TimeLineEntry_C");
+    const auto entries=[&](UObject* turn) {
+        std::vector<std::string> names;
+        if(!turn||visible_top(turn,layout,true)!=layout)return names;
+        struct Position {double x,y;};
+        struct Entry {std::string name;std::optional<double> x;std::optional<int> index;};
+        std::vector<Entry> ordered;
+        std::size_t presented{},portraits{};
+        for(auto* entry:widgets) {
+            if(visible_top(entry,turn,true)!=turn)continue;
+            ++presented;
+            auto* overlay=member(entry,entry_class,L"Overlay_Content",L"/Script/UMG.Overlay");
+            const auto content=read<Array<UObject*>>(overlay,panel_slots);
+            if(!content||!story_input_detail::valid_native_array(content->data,content->num,content->max,8))continue;
+            for(int j=0;j<content->num;++j) {
+                auto* unit=object(content->data[j],slot_content,unit_class);
+                if(!unit||visible_top(unit,entry,true)!=entry)continue;
+                ++portraits;
+                auto* vm=viewmodel(unit,unit_class,L"CPP_VM_BtlUnitParam",unit_vm_class);
+                if(!vm)vm=viewmodel(entry,entry_class,L"CPP_VM_BtlUnitParam",unit_vm_class);
+                const auto id=read<int>(vm,unit_id);
+                auto label=id?name_of(vm,*id):std::string{};
+                if(label.empty())continue;
+                auto* slot=object(entry,widget_slot,L"/Script/UMG.CanvasPanelSlot");
+                const auto position=getter<Position>(slot,L"GetPosition",
+                    L"/Script/UMG.CanvasPanelSlot:GetPosition",L"StructProperty");
+                const auto index=getter<int>(entry,L"GetLineEntryIndex",
+                    L"/Game/UI/Battle/TimeLine/Widget/WBP_Btl_TimeLineEntry.WBP_Btl_TimeLineEntry_C:GetLineEntryIndex",L"IntProperty");
+                ordered.push_back({std::move(label),position&&std::isfinite(position->x)?
+                    std::optional{position->x}:std::nullopt,index});
+            }
+        }
+        log("BATTLE timeline row="+std::string(turn==next?"next":"current")+
+            " presented="+std::to_string(presented)+" portraits="+std::to_string(portraits)+
+            " named="+std::to_string(ordered.size()));
+        const auto sort_using=[&](auto member) {
+            if(std::any_of(ordered.begin(),ordered.end(),[&](const auto& row){return !(row.*member);}))return false;
+            std::sort(ordered.begin(),ordered.end(),[&](const auto& a,const auto& b){return a.*member<b.*member;});
+            return std::adjacent_find(ordered.begin(),ordered.end(),[&](const auto& a,const auto& b){
+                return a.*member==b.*member;
+            })==ordered.end();
+        };
+        // The drawn slots give the order through timeline animations. The
+        // Blueprint's line indices cover an entry mounted outside a canvas.
+        if(ordered.size()!=portraits||(!sort_using(&Entry::x)&&!sort_using(&Entry::index)))return names;
+        for(auto& row:ordered)names.push_back(std::move(row.name));
+        return names;
+    };
+    auto* turn=member(current,current_class,L"WBP_Btl_Turn",turn_class);
+    BattleTurnOrder result{entries(turn),entries(next)};
+    auto* action=member(current,current_class,L"WBP_Timeline_ActionUnit",action_class);
+    auto* icon=member(action,action_class,L"WBP_UnitIconBase",
+        L"/Game/UI/Common/Unit/Icon/Widget/WBP_UnitIconBase.WBP_UnitIconBase_C");
+    // The acting unit is shown apart from the upcoming entries on the current row.
+    if(visible_top(icon,layout,true)==layout) {
+        auto name=name_of(viewmodel(action,action_class,L"CPP_VM_BtlUnitParam",unit_vm_class),actor);
+        if(!name.empty())result.current.insert(result.current.begin(),std::move(name));
+    }
+    return result;
+}
 std::optional<int> point(UObject* vm,const Spec& owner,const Spec& value) {
     auto* points=object(vm,owner,L"/Script/mucha.CPP_VM_Point");return points?read<int>(points,value):std::nullopt;
 }
@@ -882,8 +962,10 @@ void target_stagger(UObject* enemy,UObject* vm,UObject* root,BattleUnit& row) {
     // CurrentPercent drives the front fill. The trailing and predicted fills
     // are separate, and can show different values at the same time.
     const auto fraction=read<float>(bar,{point_gauge_class,L"CurrentPercent",-1,4,L"FloatProperty"});
-    if(fraction&&std::isfinite(*fraction)&&*fraction>=0.f&&*fraction<=1.f)
-        row.stagger_percent=static_cast<int>(std::lround(*fraction*100.f));
+    if(fraction&&std::isfinite(*fraction)&&*fraction>=0.f&&*fraction<=1.f) {
+        const auto percent=static_cast<int>(std::lround(*fraction*100.f));
+        row.stagger_percent=*fraction==1.f?100:*fraction==0.f?0:std::clamp(percent,1,99);
+    }
 }
 
 struct ResistanceIconData {
@@ -1336,7 +1418,7 @@ void BattleInput::on_event(UObject* receiver,UFunction* function,void* params) {
     } catch(const std::exception&) {s.damage_issue="Damage numbers could not be read.";}
 }
 
-BattleFrame BattleInput::capture(UObject* top,bool include_party_status) {
+BattleFrame BattleInput::capture(UObject* top,bool include_party_status,bool include_turn_order) {
     auto& s=*state_;BattleFrame frame;
     if(s.busy)return frame;
     Busy busy(s.busy);
@@ -1396,6 +1478,7 @@ BattleFrame BattleInput::capture(UObject* top,bool include_party_status) {
                 const auto cards=include_party_status&&!shown.empty()&&!frame.prompt?party_cards(party):std::vector<PartyCard>{};
                 const auto actor=read<int>(model,battle_actor);
                 if(actor&&find(*actor)!=units.end()){frame.actor=*actor;order.push_back(*actor);}
+                if(include_turn_order&&!frame.prompt)frame.turns=presented_turn_order(layout,manager,frame.actor,letters);
                 // Target cursors are shown where IsTarget(); the finger cursor's
                 // state is TargetSelectState (eSkillTargetSelectStateType Main=1).
                 std::vector<int> main_targets;

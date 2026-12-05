@@ -640,6 +640,8 @@ void append_menu_text(std::string& result,const std::string& next) {
     result+=next;
 }
 constexpr auto main_menu_class=L"/Game/UI/MainMenu/Widget/WBP_MainMenuLayout.WBP_MainMenuLayout_C";
+constexpr auto main_menu_root_class=L"/Game/UI/MainMenu/Root/Widget/WBP_MainMenuRootLayout.WBP_MainMenuRootLayout_C";
+constexpr auto party_selector_class=L"/Game/UI/MainMenu/Party/Widget/WBP_PartySelecter.WBP_PartySelecter_C";
 constexpr auto journal_class=L"/Game/UI/MainMenu/Journal/Widget/WBP_JournalLayout.WBP_JournalLayout_C";
 constexpr auto journal_row=L"/Game/UI/MainMenu/Journal/Widget/WBP_JournalEntry.WBP_JournalEntry_C";
 constexpr auto journal_info=L"/Game/UI/MainMenu/Journal/Widget/WBP_Journal_QuestInfo.WBP_Journal_QuestInfo_C";
@@ -796,31 +798,140 @@ void journal_presentation(UObject* journal,UObject* model,UObject* row,const Jou
     if(journal==input.layout&&*quest==input.quest)page.scroll_input=input.at;
     page.text=journal_visible_passage(summary,scroll);
 }
+std::wstring main_menu_scene(UObject* top) {
+    if(!is(top,main_menu_class))return {};
+    auto* stack=blueprint_object(top,main_menu_class,L"CPP_EU_ActivatableWidgetStack_51");
+    auto* active=get_object(stack,L"GetActiveWidget");
+    constexpr auto item=L"/Game/UI/MainMenu/Inventory/Widget/WBP_ItemLayout.WBP_ItemLayout_C";
+    constexpr auto heal=L"/Game/UI/MainMenu/Party/Heal/Widget/WBP_HealLayout.WBP_HealLayout_C";
+    const auto page=[](UObject* widget)->const wchar_t* {
+        if(is(widget,main_menu_root_class))return L"UI.MainMenu.Scene.Root";
+        if(is(widget,item))return L"UI.MainMenu.Scene.Item";
+        if(is(widget,heal))return L"UI.MainMenu.Scene.Heal";
+        return nullptr;
+    };
+    if(presented_within(active,top)) {
+        if(const auto* scene=page(active))return scene;
+    } else {
+        // CommonUI puts the visible page in the live tree even while the
+        // stack's active widget is rebinding during a scene transition.
+        const wchar_t* scene=nullptr;
+        walk(top,[&](auto* widget) {if(!scene)scene=page(widget);});
+        if(scene)return scene;
+    }
+    const auto scene=getter<FName>(top,L"GetCurrentScene");
+    return scene?scene->ToString():std::wstring{};
+}
+std::string presented_text(UObject* widget,UObject* root) {
+    return presented_within(widget,root)?clean(text(widget,L"Text")):std::string{};
+}
+std::string menu_gil(UObject* top) {
+    constexpr auto header_class=L"/Game/UI/Common/Header/Menu/Widget/WBP_MenuHeader.WBP_MenuHeader_C";
+    constexpr auto current_money_class=L"/Game/UI/Common/Player/Money/Widget/WBP_CurrentMoney.WBP_CurrentMoney_C";
+    constexpr auto money_class=L"/Game/UI/Common/Player/Money/Widget/WBP_Money.WBP_Money_C";
+    auto* header=blueprint_object(top,main_menu_class,L"WBP_MenuHeader");
+    auto* wallet=blueprint_object(header,header_class,L"WBP_CurrentMoney");
+    auto* money=blueprint_object(wallet,current_money_class,L"WBP_Money_29");
+    const auto gil=presented_text(blueprint_object(money,money_class,L"Text_Value"),top);
+    return gil.empty()?std::string{}:trf("Gil on hand {0}",{gil});
+}
+std::string menu_unit_name(UObject* model) {
+    if(!is(model,L"/Script/mucha.CPP_VM_UnitParam"))return {};
+    auto* unit=object(model,L"UnitParam");
+    return is(unit,L"/Script/mucha.CPP_UnitParameter")?clean(text(unit,L"UnitName")):std::string{};
+}
+std::string menu_vital(UObject* root,UObject* model,bool hp) {
+    constexpr auto bar_class=L"/Game/UI/Common/UnitList/Widget/Entry/Parts/Gauge/WBP_UnitHPMPBar_Param.WBP_UnitHPMPBar_Param_C";
+    constexpr auto card_bar_class=L"/Game/UI/Common/Unit/Status/WBP_FriendlyUnit_HPMPGauge.WBP_FriendlyUnit_HPMPGauge_C";
+    constexpr auto gauge_class=L"/Game/UI/Common/Info/Unit/SystemStatus/WBP_SystemUnitStatus_PointGauge.WBP_SystemUnitStatus_PointGauge_C";
+    constexpr auto value_class=L"/Game/UI/Common/Info/Unit/SystemStatus/WBP_StatusCurrentMax.WBP_StatusCurrentMax_C";
+    std::string result;
+    bool ambiguous=false;
+    walk(root,[&](auto* widget) {
+        const auto cls=is(widget,bar_class)?bar_class:is(widget,card_bar_class)?card_bar_class:nullptr;
+        if(!cls||!model||blueprint_object(widget,cls,L"CPP_VM_UnitParam")!=model)return;
+        auto* gauge=blueprint_object(widget,cls,hp?L"WBP_Gauge_HP":L"WBP_Gauge_MP");
+        auto* values=blueprint_object(gauge,gauge_class,L"WBP_StatusCurrentMax");
+        if(!presented_within(values,widget))return;
+        const auto current=presented_text(blueprint_object(values,value_class,L"Text_CurValue"),values);
+        if(current.empty())return;
+        const auto maximum=presented_text(blueprint_object(values,value_class,L"Text_MaxValue"),values);
+        auto speech=maximum.empty()?trf(hp?"HP {0}":"MP {0}",{current}):
+            trf(hp?"HP {0} of {1}":"MP {0} of {1}",{current,maximum});
+        if(!result.empty()&&result!=speech)ambiguous=true;
+        result=std::move(speech);
+    });
+    return ambiguous?std::string{}:result;
+}
 std::string recovery_recipient(UObject* selector,UObject* row) {
-    constexpr auto selector_class=L"/Game/UI/MainMenu/Party/Widget/WBP_PartySelecter.WBP_PartySelecter_C";
     constexpr auto unit_row=L"/Game/UI/Common/UnitList/Widget/Entry/WBP_UnitDataEntry.WBP_UnitDataEntry_C";
+    constexpr auto hpmp_row=L"/Game/UI/Common/UnitList/Widget/Entry/WBP_UnitHPMPBar.WBP_UnitHPMPBar_C";
     constexpr auto unit_icon=L"/Game/UI/Common/UnitList/Widget/Entry/Parts/Icon/WBP_UnitList_UnitIcon.WBP_UnitList_UnitIcon_C";
-    if(!presented_within(row,selector))return {};
-    if(blueprint_member<unsigned char>(selector,selector_class,L"bAllSelect",L"BoolProperty").value_or(0))
-        return tr("All allies");
-    const auto selected=blueprint_member<int>(selector,selector_class,L"FocusUnitId",L"IntProperty");
-    auto* menu=blueprint_object(selector,selector_class,L"WBP_PathMenu");
-    const auto focus=read<int>(menu,L"FocusUnitId",L"IntProperty");
-    if(!selected||!focus||*selected!=*focus||*focus<=0)return {};
+    std::optional<int> selected;
+    if(selector) {
+        if(!presented_within(row,selector))return {};
+        if(blueprint_member<unsigned char>(selector,party_selector_class,L"bAllSelect",L"BoolProperty").value_or(0))
+            return tr("All allies");
+        selected=blueprint_member<int>(selector,party_selector_class,L"FocusUnitId",L"IntProperty");
+    }
     std::string label;
     walk(row,[&](auto* widget){
+        // Items and Recovery can also mount a recipient list directly in
+        // the action popup. The selected HP/MP entry identifies its own unit.
+        if(!selector&&!is(widget,hpmp_row))return;
         const auto id=blueprint_member<int>(widget,unit_row,L"m_UnitID",L"IntProperty");
-        if(id!=selected)return;
+        if(!id||*id<=0||(selected&&*selected>0&&id!=selected))return;
         auto* portrait=blueprint_object(widget,unit_row,L"WBP_UnitList_UnitIcon");
         auto* model=blueprint_object(widget,unit_row,L"CPP_VM_UnitParam");
         if(blueprint_member<int>(portrait,unit_icon,L"UnitId",L"IntProperty")!=id||
            read<int>(model,L"UnitId",L"IntProperty")!=id||!presented_within(portrait,widget))return;
-        // The native GetUnitName returns the name from the unit parameter
-        // associated with this portrait, including its game localization.
-        auto* unit=object(model,L"UnitParam");
-        if(is(unit,L"/Script/mucha.CPP_UnitParameter"))label=clean(text(unit,L"UnitName"));
+        label=menu_unit_name(model);
+        if(!label.empty())append_menu_text(label,menu_vital(row,model,true));
     });
     return label;
+}
+std::string main_menu_member_review(UObject* top,int& selected,unsigned commands) {
+    constexpr auto card_class=L"/Game/UI/Unit/Info/WBP_UnitMainInfo.WBP_UnitMainInfo_C";
+    constexpr auto status_class=L"/Game/UI/Common/Info/Unit/SystemStatus/WBP_UnitStatus_Point.WBP_UnitStatus_Point_C";
+    struct Member {int id;UObject* card;UObject* model;std::string name;};
+    std::vector<Member> members;
+    walk(top,[&](auto* root) {
+        auto* list=blueprint_object(root,main_menu_root_class,L"WBP_PartyList");
+        if(!list)return;
+        walk(list,[&](auto* card) {
+            auto* model=blueprint_object(card,card_class,L"CPP_VM_UnitParam");
+            const auto id=read<int>(model,L"UnitId",L"IntProperty");
+            if(!id||*id<=0||std::any_of(members.begin(),members.end(),[&](const auto& m){return m.id==*id;}))return;
+            auto name=menu_unit_name(model);
+            if(!name.empty())members.push_back({*id,card,model,std::move(name)});
+        });
+    });
+    if(members.empty())return tr("Party status is unavailable.");
+    auto member=std::find_if(members.begin(),members.end(),[&](const auto& m){return m.id==selected;});
+    if(member==members.end())member=members.begin();
+    if((commands&NextCategory)&&++member==members.end())member=members.begin();
+    if(commands&PreviousCategory) {
+        if(member==members.begin())member=members.end();
+        --member;
+    }
+    selected=member->id;
+    auto speech=member->name;
+    if(commands&MenuMemberReview) {
+        auto* status=blueprint_object(member->card,card_class,L"WBP_UnitStatus_Point");
+        auto* name=blueprint_object(status,status_class,L"WBP_UnitStatus_NameExp");
+        if(presented_within(name,member->card)) {
+            if(auto heading=widget_text(name);!heading.empty())speech=std::move(heading);
+        }
+        append_menu_text(speech,menu_vital(member->card,member->model,true));
+        append_menu_text(speech,menu_vital(member->card,member->model,false));
+        auto* vision=blueprint_object(member->card,card_class,L"WBP_MainMenuVisionStatus");
+        if(presented_within(vision,member->card))append_menu_text(speech,widget_text(vision));
+    } else if(commands&(BattleBuffs|BattleDebuffs)) {
+        const bool hp=(commands&BattleBuffs)!=0;
+        auto vital=menu_vital(member->card,member->model,hp);
+        append_menu_text(speech,vital.empty()?tr(hp?"HP unavailable":"MP unavailable"):vital);
+    }
+    return speech;
 }
 std::string equipment_parameter_name(UObject* brush) {
     constexpr std::wstring_view prefix=L"UI.Common.Unit.Status.Icon.";
@@ -903,7 +1014,7 @@ std::optional<std::string> selected_tooltip(UObject* instance,UObject* entry) {
     append_menu_text(description,stats);
     return description.empty()?std::nullopt:std::optional<std::string>{std::move(description)};
 }
-std::string menu_guides(UObject* top,UObject* instance) {
+std::string menu_guides(UObject* top,UObject* instance,bool quick_heal_only) {
     constexpr auto key_guide=L"/Game/UI/MainMenu/Common/Key/KeyGuide/WBP_KeyGuide.WBP_KeyGuide_C";
     auto* layer=instance?active_layout_layer(instance,L"UI.Layer.ActionGuide"):nullptr;
     UObject* owner=nullptr;
@@ -918,6 +1029,10 @@ std::string menu_guides(UObject* top,UObject* instance) {
     const auto collect=[&](UObject* root){
         walk(root,[&](auto* widget){
             if(!is(widget,key_guide)||!get_bool(widget,L"GetIsEnabled"))return;
+            if(quick_heal_only) {
+                const auto* input=static_cast<UObject* const*>(struct_field(widget,L"GuideData",L"InputAction",L"ObjectProperty",8));
+                if(!input||path(*input)!=L"/Game/Input/UI/PartyHeal/InputAction/IA_UI_PartyHeal_OmakaseCure.IA_UI_PartyHeal_OmakaseCure")return;
+            }
             auto* text_widget=object(widget,L"Text_Name");
             if(!presented_within(text_widget,widget))return;
             auto label=clean(text(text_widget,L"Text"));
@@ -943,16 +1058,18 @@ std::string menu_guides(UObject* top,UObject* instance) {
     return result;
 }
 std::optional<MenuSnapshot> menu_snapshot(UObject* top,UObject* instance,
-    const JournalScrollInput& journal_input,bool read_screen_text=true) {
+    const JournalScrollInput& journal_input,std::wstring_view scene,bool read_screen_text=true) {
     // FindAllOf also sees Blueprint WidgetTree templates with no live Slate/list data.
     // Never invoke menu interfaces outside the current viewport's active widget tree.
     if(!top) return {};
     std::set<UObject*> active;bool dialogue_window=false;
     UObject* equipment_scene=nullptr;
     UObject* journal=nullptr;
-    UObject* recovery=nullptr;
+    std::vector<UObject*> recipients;
     const bool main_menu=is(top,main_menu_class);
-    constexpr auto action_layout=L"/Game/UI/MainMenu/Action/Widget/WBP_ActionLayoutBase.WBP_ActionLayoutBase_C";
+    const bool heals=scene==L"UI.MainMenu.Scene.Heal"||scene==L"UI.MainMenu.Scene.Item"||
+        is(top,L"/Game/UI/MainMenu/Action/Widget/WBP_ActionLayoutBase.WBP_ActionLayoutBase_C")||
+        is(top,L"/Game/UI/MainMenu/Party/Heal/Widget/WBP_HealLayout.WBP_HealLayout_C");
     walk(top,[&](auto* w){
         active.insert(w);
         if(is(w,L"/Script/mucha.CPP_WBP_TextWindow")&&visible(object(w,L"m_pTextBlock"))) dialogue_window=true;
@@ -960,18 +1077,16 @@ std::optional<MenuSnapshot> menu_snapshot(UObject* top,UObject* instance,
            is(w,L"/Game/UI/MainMenu/ActionEquip/WBP_ActionEquipmentLayout.WBP_ActionEquipmentLayout_C")) equipment_scene=w;
         if(main_menu||w==top) {
             if(is(w,journal_class))journal=w;
-            if(is(w,action_layout))recovery=w;
         }
+        if((heals||main_menu)&&is(w,party_selector_class))recipients.push_back(w);
     });
     auto* journal_model=blueprint_object(journal,journal_class,L"VM_Journal");
     const auto tab=journal_tab(journal,journal_model);
-    const auto scene=main_menu?getter<FName>(top,L"GetCurrentScene"):std::nullopt;
-    const bool journal_scene=journal||(scene&&scene->ToString()==L"UI.MainMenu.Scene.Journal");
+    const bool journal_scene=journal||scene==L"UI.MainMenu.Scene.Journal";
     const auto mark_journal=[journal_scene](MenuSnapshot m) {
         if(journal_scene)m.journal.emplace();
         return m;
     };
-    auto* recipient_selector=blueprint_object(recovery,action_layout,L"WBP_TargetUnitList");
     const bool options_context=is(top,L"/Script/mucha.CPP_OP_Layout");
     UObject* target=top;
     for(int n=0;n<12&&target;++n) {
@@ -1004,10 +1119,12 @@ std::optional<MenuSnapshot> menu_snapshot(UObject* top,UObject* instance,
                 return equipment;
             }
         }
-        if(presented_within(menu,recipient_selector)) {
-            const auto recipient=recovery_recipient(recipient_selector,s.entry);
-            if(recipient.empty())return MenuSnapshot{utf8(path(menu)),"","",s.index,s.count,true,false,true};
-            label=recipient;
+        const auto selector=std::find_if(recipients.begin(),recipients.end(),[&](auto* row) {
+            return presented_within(s.entry,row);
+        });
+        if(heals||main_menu) {
+            if(auto recipient=recovery_recipient(selector==recipients.end()?nullptr:*selector,s.entry);!recipient.empty())
+                label=std::move(recipient);
         }
         if(label.empty()) continue;
         auto snapshot=mark_journal({utf8(path(menu)),label,"",s.index,s.count,true,ready,get_bool(s.entry,L"GetIsEnabled",true)});
@@ -1026,7 +1143,7 @@ std::optional<MenuSnapshot> menu_snapshot(UObject* top,UObject* instance,
     }
     // While the equipment selector rebinds, let the next focused row provide
     // speech. The underlying panel is still visible during that transition.
-    if(equipment_scene)return MenuSnapshot{utf8(path(top)),"","",-1,0,true,false,true};
+    if(equipment_scene||scene==L"UI.MainMenu.Scene.Root")return MenuSnapshot{utf8(path(top)),"","",-1,0,true,false,true};
     // Battle HUD, timeline, skill banner and target panel have separate roles.
     // Their combined tree text is not a menu selection.
     if(read_screen_text&&!battle_layout(top)&&!dialogue_window && visible(top) && !boolean(top,L"IsOpeningProcess") && !boolean(top,L"IsClosingProcess")) {
@@ -2090,6 +2207,12 @@ bool cave_world_north_entrance(UObject* target) {
 }
 bool water_shrine_world(UObject* actor) {
     return path(actor_world(actor))==L"/Game/Map/Dng/05Old/05Old_44/Dng_05Old_44_PL.Dng_05Old_44_PL";
+}
+bool shrine_or_cave_chest(UObject* pawn,UObject* target) {
+    auto* world=actor_world(pawn);
+    return actor_world(target)==world&&is(target,L"/Script/mucha.CPP_MapGimmick_TreasureBox")&&
+        (wind_shrine_world(world)||water_shrine_world(pawn)||
+            path(world)==L"/Game/Map/Dng/05Old/05Old_40/Dng_05Old_40_PL.Dng_05Old_40_PL");
 }
 bool cave_of_waters_shard(UObject* target) {
     return is(target,L"/Script/mucha.CPP_MapGimmick_FieldItem")&&read<int>(target,L"m_UniqueId")==38&&
@@ -5504,6 +5627,16 @@ std::optional<NativeRoute> route_on_mesh(UObject* p,UObject* target,Vec3 destina
         if(auto route=verified_interaction_turns(p,target,*start,bank,turns,*axes,*scale,ground_check,path_id,
             !log_query?"":waterfall_raft?"Cave of Waters waterfall raft":"Cave of Waters waterfall chest"))return route;
     }
+    if(actor_world(target)==world&&is(target,L"/Script/mucha.CPP_MapGimmick_TreasureBox")&&
+       read<int>(target,L"m_UniqueId")==61&&path(target)==
+       L"/Game/Map/Dng/05Old/05Old_44/GD/Dng_05Old_44_01_GD.Dng_05Old_44_01_GD:PersistentLevel.BP_MapGimmick_TreasureBox002_C_1") {
+        // The lowered crate joins this chest's landing even when the baked
+        // mesh cannot connect them. Sweep from the party's real footing.
+        constexpr ActivationBox shelf{{820,60890,-289.85},{265,295,95},0};
+        constexpr std::array turns{Vec3{820,60968.28,-289.85}};
+        if(auto route=verified_interaction_turns(p,target,*start,shelf,turns,*axes,*scale,ground_check,path_id,
+            log_query?"Water Shrine crate room chest":""))return route;
+    }
     if(const auto passage=water_shrine_dry_passage(target))
         if(auto route=shrine_dry_passage_approach(p,target,*passage,*start,*axes,*scale,ground_check,path_id))return route;
     if(shrine_lower_save_point(target)&&inside_box(shrine_lower_hall,*start)) {
@@ -5885,10 +6018,11 @@ std::optional<NativeRoute> route_on_mesh(UObject* p,UObject* target,Vec3 destina
     if(lab_portal&&read<int>(target,L"m_UniqueId")==18)preferred_approach=Vec3{-31.475,-9852.154,103.215};
     const bool elder_door=gaberada_elder_door_open(target)==false;
     constexpr Vec3 elder_prompt{5418.731,-3769.290,482.150};
+    const bool chest_landing=chest&&shrine_or_cave_chest(p,target);
     auto approach=!boarding&&interaction&&sweep&&actor_world(target)==world?
         interaction_route_on_mesh(*sweep,library,mesh,*start,*interaction,destination.z,*scale,
             chest||mailbox||interact_door||checked_prop,elder_door?std::optional{elder_prompt}:preferred_approach,
-            lab_portal||mountain_approach.has_value()):std::nullopt;
+            lab_portal||mountain_approach.has_value()||chest_landing):std::nullopt;
     if(!approach&&chest&&sweep&&interaction&&oblivion_first_chamber_safe(target))
         if(auto route=oblivion_safe_walk(*sweep,*interaction,*start,*axes,*scale,ground_check,path_id,log_query))return route;
     if(!approach&&elder_door&&interaction&&sweep&&has_mesh) {
@@ -6238,8 +6372,9 @@ std::optional<NativeRoute> route_snapshot(UObject* pawn,UObject* target,Vec3 des
     const auto dock_interaction=path(world)==L"/Game/Map/Dng/05Old/05Old_40/Dng_05Old_40_PL.Dng_05Old_40_PL"&&
         inside_box(waterfall_dock,*start)?capture_interaction_box(target,pawn):std::nullopt;
     const bool cave_dock=dock_interaction&&inside_box(waterfall_dock,dock_interaction->center);
+    const bool chest_landing=shrine_or_cave_chest(pawn,target);
     if(!alternate&&(town_world(world)||wandering_crystal_gate(target)||
-       crystal_tower_spiral(world)||shrine_walkway||cave_dock)) {
+       crystal_tower_spiral(world)||shrine_walkway||cave_dock||chest_landing)) {
         // The local bake can cover the party while leaving a connected
         // walkway or landing on the Default bake. Check the party's feet
         // before using that surface for an onward route.
@@ -6247,8 +6382,13 @@ std::optional<NativeRoute> route_snapshot(UObject* pawn,UObject* target,Vec3 des
         const auto projected=candidate&&candidate!=preferred?
             project_navigation(pawn,system,candidate,*start):std::nullopt;
         if(projected&&projected->on_mesh&&std::hypot(projected->position.x-start->x,projected->position.y-start->y)<25.&&
-           (!cave_dock||std::abs(projected->position.z-start->z)<25.))
+           (!(cave_dock||chest_landing)||std::abs(projected->position.z-start->z)<25.))
             alternate=candidate;
+    }
+    if(alternate&&chest_landing) {
+        const auto feet=project_navigation(pawn,system,alternate,*start);
+        if(!feet||!feet->on_mesh||std::hypot(feet->position.x-start->x,feet->position.y-start->y)>=25.||
+           std::abs(feet->position.z-start->z)>=25.)alternate=nullptr;
     }
     if(alternate) {
         auto route=route_on_mesh(pawn,target,destination,ground_check,reason,path_id,alternate,log_query,false,browse_probes);
@@ -8341,7 +8481,8 @@ void UnrealReader::tick(unsigned commands) {
     stage="capture battle presentation";
     constexpr unsigned battle_requests=PreviousCategory|NextCategory|BattleHp|BattleMp|BattleGauges|
         BattleBuffs|BattleDebuffs|BattlePanelOpen|BattlePanelClose|BattleVitals|BattleEffects;
-    auto battle=battle_input_.capture(top,(commands&battle_requests)!=0);
+    const bool turn_order_request=(commands&BattleTurnOrderReview)&&battle_layout(top)&&unassigned_review_key(L"F11");
+    auto battle=battle_input_.capture(top,(commands&battle_requests)!=0,turn_order_request);
     battle_control_layout_=battle.active?top:nullptr;
     const auto battle_status=battle_input_.diagnostic();
     const bool battle_status_changed=battle_status!=battle_status_;
@@ -8391,8 +8532,12 @@ void UnrealReader::tick(unsigned commands) {
     }
     stage="capture menu";
     auto* instance=p?object(actor_world(p),L"OwningGameInstance"):nullptr;
+    const auto menu_scene=main_menu_scene(top);
+    const bool main_menu_root=menu_scene==L"UI.MainMenu.Scene.Root"&&!accessibility_options;
+    if(!main_menu_root)menu_review_member_=-1;
+    const auto gil=main_menu_root?menu_gil(top):std::string{};
     auto menu=accessibility_menu_.snapshot()?accessibility_menu_.snapshot():
-        battle.prompt?std::optional<MenuSnapshot>{}:menu_snapshot(top,instance,journal_scroll_,!battle_results);
+        battle.prompt?std::optional<MenuSnapshot>{}:menu_snapshot(top,instance,journal_scroll_,menu_scene,!battle_results);
     const bool result_focus=battle_results&&menu&&menu->ready&&!menu->label.empty();
     if(battle_results&&!menu)
         menu=MenuSnapshot{utf8(path(top)),"","",-1,0,true,false,true};
@@ -8409,9 +8554,12 @@ void UnrealReader::tick(unsigned commands) {
     frame.menu_interrupts=!battle_layout(top)&&!battle_results;
     frame.observed_at=GetTickCount64();
     if(!tutorial&&!accessibility_options&&!battle_results&&frame.menu&&frame.menu->ready)
-        frame.menu_hints=menu_guides(top,instance);
+        frame.menu_hints=menu_guides(top,instance,main_menu_root);
     if(accessibility_options)
         frame.introduction=tr("Accessibility Options. Left and right adjust the selected value. Back returns to System Menu.");
+    else if(main_menu_root) {
+        if(!gil.empty())frame.introduction=tr("Main Menu")+". "+gil;
+    }
     else if(!journal&&!battle_results&&!battle_layout(top)&&frame.menu&&frame.menu->id!=utf8(path(top)))
         frame.introduction=widget_text(top,true,frame.dialogue&&frame.dialogue->voice==DialogueVoice::Voiced,true);
     BattleResultFrame result_frame;
@@ -8526,7 +8674,7 @@ void UnrealReader::tick(unsigned commands) {
         if(battle_output_epoch_!=speech_.epoch()){
             battle_output_epoch_=speech_.epoch();battle_core_.reset();battle_result_core_.reset();
         }
-        if(battle.active&&(commands&(BattleInterrupt|BattleInputKey|battle_requests|Repeat|Screen))) {
+        if(battle.active&&((commands&(BattleInterrupt|BattleInputKey|battle_requests|Repeat|Screen))||turn_order_request)) {
             speech_.interrupt_battle();
             if(!battle.command_visible&&(!was_command_visible||(commands&BattleInterrupt))) {
                 battle_core_.interrupt_action(battle);
@@ -8583,8 +8731,9 @@ void UnrealReader::tick(unsigned commands) {
             "Route beacon unavailable. Navigation will speak directions.")+" ";
         const auto travel_help=tr("Story and Destinations auto-walk resume after their exits and battles. Use Interact when prompted.")+" ";
         const auto accessibility_help=tr("Accessibility Options is in the System menu. In battle, Home and End choose an ally to review. H reads HP, M reads MP, L reads gauges, F2 reads buffs, and F3 reads debuffs. Press the left stick in battle for controller status.")+" ";
-        const auto battle_help=tr("F4 or right-stick click stops combat announcements. Use the up and down arrows or D-pad to review victory results.")+" ";
-        speech_.say(((commands&ControllerOrigin)?std::string{}:keyboard_help)+controller_help+accessibility_help+battle_help+travel_help+beacon_help+story_help_status(help_story));
+        const auto battle_help=tr("F11 reads the displayed battle turn order. F4 or right-stick click stops combat announcements. Use the up and down arrows or D-pad to review victory results.")+" ";
+        const auto menu_help=tr("In the Main Menu, Home and End choose a party member to review. F1 reads their status, F2 reads HP, and F3 reads MP.")+" ";
+        speech_.say(((commands&ControllerOrigin)?std::string{}:keyboard_help)+controller_help+accessibility_help+battle_help+menu_help+travel_help+beacon_help+story_help_status(help_story));
     }
     if(commands&Repeat) {
         const auto review=battle.prompt?battle_core_.review(battle):
@@ -8592,7 +8741,8 @@ void UnrealReader::tick(unsigned commands) {
         speech_.say(review.empty()?tr("No captured selection or dialogue"):review);
     }
     if(commands&Screen) {
-        auto screen=(battle.active||battle_layout(top))?
+        auto screen=main_menu_root?tr("Main Menu"):
+            (battle.active||battle_layout(top))?
             (battle.active?battle_core_.review(battle):battle.unavailable_reason.empty()?tr("Battle information is unavailable."):battle.unavailable_reason):
             battle_results?battle_result_core_.review():
             tutorial?tutorial_review:
@@ -8600,6 +8750,10 @@ void UnrealReader::tick(unsigned commands) {
             (frame.menu&&frame.menu->ready?frame.menu->label+(frame.menu->value.empty()?"":". "+frame.menu->value):tr("Current option is loading")):
             (journal||(frame.menu&&frame.menu->ready&&frame.menu->details&&!frame.menu->details->empty()))?
             current_review(frame,{}):widget_text(top,false,false,true);
+        if(main_menu_root) {
+            append_menu_text(screen,gil);
+            if(frame.menu&&frame.menu->ready)append_menu_text(screen,frame.menu->label);
+        }
         append_menu_text(screen,frame.menu_hints);
         if(const auto timer=displayed_timer();!timer.empty())screen+=(screen.empty()?"":". ")+timer;
         if(const auto& snapshot=story_.snapshot();snapshot.field_control&&!snapshot.nearby_clue.empty())
@@ -8611,6 +8765,18 @@ void UnrealReader::tick(unsigned commands) {
         }
         speech_.say(screen.empty()?tr("Current screen text is unavailable"):screen);
     }
+    if(main_menu_root&&frame.menu&&frame.menu->ready&&foreground==GetCurrentProcessId()&&speech_.ready()) {
+        struct MenuReview {unsigned mask;const wchar_t* key;};
+        constexpr MenuReview reviews[]={{PreviousCategory,L"Home"},{NextCategory,L"End"},
+            {MenuMemberReview,L"F1"},{BattleBuffs,L"F2"},{BattleDebuffs,L"F3"}};
+        for(const auto& review:reviews)
+            if((commands&review.mask)&&unassigned_review_key(review.key))
+                speech_.say(main_menu_member_review(top,menu_review_member_,review.mask));
+        commands&=~(PreviousCategory|NextCategory|BattleBuffs|BattleDebuffs);
+    }
+    if(turn_order_request&&battle.active&&!battle.prompt&&foreground==GetCurrentProcessId()&&speech_.ready())
+        speech_.say(battle_core_.turn_order(battle));
+    commands&=~(BattleTurnOrderReview|MenuMemberReview);
     if(battle.active&&battle_layout(top)&&!battle.prompt&&(commands&battle_requests)&&
        foreground==GetCurrentProcessId()&&speech_.ready()) {
         if(commands&BattlePanelClose) {

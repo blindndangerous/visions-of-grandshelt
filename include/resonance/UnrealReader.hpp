@@ -25,8 +25,9 @@ enum Command : unsigned { Repeat=1, Previous=2, Next=4, Route=8, Screen=16, Help
     PreviousPageTarget=1024,NextPageTarget=2048,ControllerOrigin=4096,ReviewNavigation=8192,StopNavigation=16384,
     BattleHp=1u<<15,BattleMp=1u<<16,BattleGauges=1u<<17,BattleBuffs=1u<<18,BattleDebuffs=1u<<19,
     BattlePanelOpen=1u<<20,BattlePanelClose=1u<<21,BattleVitals=1u<<22,BattleEffects=1u<<23,
-    BattleInterrupt=1u<<24,BattleInputKey=1u<<25,ResultUp=1u<<26,ResultDown=1u<<27,AreaSelectionReady=1u<<28 };
-inline constexpr unsigned battle_only_commands=BattleInterrupt|BattleInputKey|ResultUp|ResultDown;
+    BattleInterrupt=1u<<24,BattleInputKey=1u<<25,ResultUp=1u<<26,ResultDown=1u<<27,AreaSelectionReady=1u<<28,
+    BattleTurnOrderReview=1u<<29,MenuMemberReview=1u<<30 };
+inline constexpr unsigned battle_only_commands=BattleInterrupt|BattleInputKey|ResultUp|ResultDown|BattleTurnOrderReview;
 struct JournalScrollInput {
     unreal::UObject* layout{};
     int quest{};
@@ -90,6 +91,7 @@ private:
     std::unordered_map<std::string,unsigned long long> lines_;
     std::atomic<unsigned long> game_thread_{};
     bool menu_focus_changed_{};
+    int menu_review_member_{-1};
     JournalScrollInput journal_scroll_;
     std::vector<NarrationClock> narration_clocks_;
     std::string arrival_scene_;

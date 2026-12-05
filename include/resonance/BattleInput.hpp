@@ -20,7 +20,7 @@ public:
     // player's current-world battle (bDuringBattle) shows its battle layout or
     // battle sequencer as that top. HUD roles are read only from the layout.
     // Optional party detail is read only when a status shortcut requests it.
-    BattleFrame capture(resonance::unreal::UObject* top, bool include_party_status = false);
+    BattleFrame capture(resonance::unreal::UObject* top, bool include_party_status = false, bool include_turn_order = false);
     // ProcessEvent post hook. Rejects by function name first and ignores the
     // nested ProcessEvent calls this class makes for its own getters.
     void on_event(resonance::unreal::UObject* object,resonance::unreal::UFunction* function,void* params);

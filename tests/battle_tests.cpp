@@ -21,9 +21,11 @@ void roles_and_mystery_names(){BattleCore c;auto f=frame();auto e=c.observe(f);
 }
 void turns_and_target_changes(){BattleCore c;auto f=frame();c.observe(f);f.actor=2;
     require(contains(c.observe(f),"Magitek Armor A acting"),"enemy turns read the acting enemy and duplicate letter");
-    f.targets={1};require(contains(c.observe(f),"Ally ???"),"healing target is announced as an ally");
+    f.targets={1};const auto selected=c.observe(f);
+    require(contains(selected,"??? HP 5151")&&!contains(selected,"Target")&&!contains(selected,"Focused"),
+        "healing target starts with the name and its presented HP");
     f.choosing_target=false;f.targets.clear();c.observe(f);f.choosing_target=true;f.targets={1};
-    require(contains(c.observe(f),"Ally ???"),"reopening target selection announces its current target");
+    require(contains(c.observe(f),"??? HP 5151"),"reopening target selection announces its current target");
 }
 void hidden_enemy_stats(){BattleCore c;auto f=frame();f.units[1].hp=99999;f.units[1].mp=99999;
     f.units.push_back({3,BattleSide::Enemy,"Watcher","B",20,{},{}});
@@ -124,14 +126,27 @@ void selected_ally_hp_as_presented(){
     f.units={{1,BattleSide::Ally,"Rain","",1,249,25},{2,BattleSide::Ally,"Lasswell","",1,199,40}};
     f.choosing_target=true;f.targets={1};f.focused_target=1;f.libra=BattleLibra{1};
     auto e=core.observe(f);
-    require(contains(e,"Target. Focused. Ally Rain. level 1. HP 249. MP 25")&&!contains(e," of "),
+    require(contains(e,"Rain. level 1. HP 249. MP 25")&&!contains(e," of "),
         "an ally target speaks the party HUD's current HP and MP, and no maximum the HUD does not show");
     f.libra=BattleLibra{1,249,270};e=core.observe(f);
-    require(contains(e,"Target. Focused. Ally Rain. level 1. HP 249 of 270. MP 25")&&!contains(e,"HP 249. "),
+    require(contains(e,"Rain. level 1. HP 249 of 270. MP 25")&&!contains(e,"HP 249. "),
         "a presented Libra HP entry gives current and maximum HP in place of the HUD's current HP");
     f.targets={2};f.focused_target=2;f.libra=BattleLibra{2};e=core.observe(f);
-    require(contains(e,"Target. Focused. Ally Lasswell. level 1. HP 199. MP 40")&&!contains(e,"270"),
+    require(contains(e,"Lasswell. level 1. HP 199. MP 40")&&!contains(e,"270"),
         "the next ally target gets its own presented values only");
+}
+void displayed_turn_order_only() {
+    BattleCore core;
+    auto f=frame();
+    require(core.turn_order(f)=="Turn order is unavailable.","a unit roster cannot stand in for the timeline");
+    f.turns.current={"Rain","Magitek Armor A","Rain"};
+    require(core.turn_order(f)=="Turn order. Rain, Magitek Armor A, Rain",
+        "the displayed order preserves repeated actions");
+    f.turns.next={"Magitek Armor B","Rain"};
+    require(core.turn_order(f)=="Turn order. Rain, Magitek Armor A, Rain. Next round. Magitek Armor B, Rain",
+        "the next round is announced independently when displayed");
+    f.active=false;
+    require(core.turn_order(f).empty(),"a finished battle cannot speak its old order");
 }
 void party_status_follows_review_selection(){
     BattleCore core;
@@ -391,6 +406,7 @@ int main(){int failed=0;for(const auto& [name,test]:{std::pair{"roles_and_myster
     {"banner_and_unreadable_feedback",banner_and_unreadable_feedback},{"next_command_preserves_hit_speech",next_command_preserves_hit_speech},
     {"latest_native_selection_preserves_each_hit",latest_native_selection_preserves_each_hit},
     {"focused_target_and_level_visibility",focused_target_and_level_visibility},{"selected_ally_hp_as_presented",selected_ally_hp_as_presented},
+    {"displayed_turn_order_only",displayed_turn_order_only},
     {"visible_battle_prompt_takes_precedence",visible_battle_prompt_takes_precedence},
     {"party_status_follows_review_selection",party_status_follows_review_selection},
     {"party_status_empty_and_unknown_are_distinct",party_status_empty_and_unknown_are_distinct},

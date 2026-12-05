@@ -398,13 +398,14 @@ void poll_keyboard(Runtime& runtime) {
     static constexpr int keys[] = {
         VK_F5, VK_F6, VK_F7, VK_F8, VK_F9, VK_F10, VK_HOME, VK_END, VK_PRIOR, VK_NEXT, VK_DELETE,
         'H','M','L',VK_F2,VK_F3,VK_F4,VK_UP,VK_DOWN,VK_LEFT,VK_RIGHT,VK_RETURN,VK_ESCAPE,VK_SPACE,
-        'W','A','S','D','C'};
+        'W','A','S','D','C',VK_F11,VK_F1};
     static constexpr unsigned commands[] = {
         Repeat, Previous, Next, Route, Screen, Help, PreviousCategory, NextCategory,
         PreviousPageTarget, NextPageTarget, ToggleGuidance, BattleHp, BattleMp, BattleGauges, BattleBuffs, BattleDebuffs,
         BattleInterrupt,ResultUp|BattleInputKey,ResultDown|BattleInputKey,BattleInputKey,BattleInputKey,BattleInputKey,
         BattleInputKey,BattleInputKey,
-        BattleInputKey,BattleInputKey,BattleInputKey,BattleInputKey,BattleInputKey};
+        BattleInputKey,BattleInputKey,BattleInputKey,BattleInputKey,BattleInputKey,
+        BattleTurnOrderReview,MenuMemberReview};
     static_assert(std::size(keys)==std::size(commands)&&std::size(keys)<=32);
     const auto held = [](int key) { return (GetAsyncKeyState(key) & 0x8000) != 0; };
     DWORD pid{};

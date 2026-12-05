@@ -241,6 +241,13 @@ bool battle_review_binding_available(const wchar_t* key) {
     });
 }
 
+bool unassigned_review_key(const wchar_t* key) {
+    auto* subsystem=single(L"CPP_PlayerMappableKeysSubsystem");
+    auto* profile=subsystem?get_object(subsystem,L"GetCurrentKeyProfile"):nullptr;
+    const auto names=profile?mapping_names(profile,key):std::nullopt;
+    return names&&names->empty();
+}
+
 NativeNavigationInput capture_navigation_input(UObject* pawn,UObject* active_widget,bool controller_gate_only) {
     NativeNavigationInput r;
     bool complete=true;
