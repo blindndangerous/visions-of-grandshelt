@@ -74,6 +74,14 @@ inline const char* object_appearance_label(AreaKind kind,std::wstring_view type,
 inline const char* exact_placement_label(AreaKind kind,std::wstring_view actor,int id) {
     struct Placement {AreaKind kind;int id;std::wstring_view actor;const char* label;};
     constexpr Placement placements[]{
+        {AreaKind::Person,99,L"/Game/Map/Town/01Gra/01Gra_05/EV/Town_01Gra_05_01_EV_02.Town_01Gra_05_01_EV_02:"
+            L"PersistentLevel.BP_MapUnit_NPC_C_22","Fledgling Staff"},
+        {AreaKind::Person,98,L"/Game/Map/Town/01Gra/01Gra_05/EV/Town_01Gra_05_01_EV_02.Town_01Gra_05_01_EV_02:"
+            L"PersistentLevel.BP_MapUnit_NPC_C_23","Brawler Staff"},
+        {AreaKind::Person,6,L"/Game/Map/Town/01Gra/01Gra_05/EV/Town_01Gra_05_01_EV_02.Town_01Gra_05_01_EV_02:"
+            L"PersistentLevel.BP_MapUnit_NPC_C_3","Gladiator Staff"},
+        {AreaKind::Person,5,L"/Game/Map/Town/01Gra/01Gra_05/EV/Town_01Gra_05_01_EV_02.Town_01Gra_05_01_EV_02:"
+            L"PersistentLevel.BP_MapUnit_NPC_C_1","Champion League reception"},
         {AreaKind::Interaction,133,L"/Game/Map/Dng/10Cry/10Cry_40/GD/Dng_10Cry_40_01_GD.Dng_10Cry_40_01_GD:"
             L"PersistentLevel.BP_MapGimmick_InteractEventTrigger_C_1","White teleport portal"},
         {AreaKind::Book,142,L"/Game/Map/Dng/10Cry/10Cry_40/GD/Dng_10Cry_40_01_GD.Dng_10Cry_40_01_GD:"
@@ -115,6 +123,7 @@ inline const char* facility_passage(int map,int exit,int arrival) {
     struct Passage {int map,exit,arrival;const char* label;};
     static constexpr Passage passages[]={
         {2015,17,120,"Door to the inn"}, {2015,18,20,"Door from the inn to the street"},
+        {2016,1,302,"Entrance to the Colosseum lobby"}, {2016,0,301,"Exit to the Colosseum grounds"},
         {2020,5,121,"Door to the inn"}, {2020,0,21,"Door from the inn to the village"},
         {2030,1,120,"Door to the item shop"}, {2030,0,20,"Door from the item shop to the harbor"},
         {2030,4,121,"Door to the weapon and armor shop"}, {2030,3,21,"Door from the weapon and armor shop to the harbor"},

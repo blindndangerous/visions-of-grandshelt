@@ -5149,6 +5149,68 @@ std::optional<NativeRoute> burning_castle_chamber_route(UObject* pawn,UObject* d
     return route;
 }
 
+std::optional<NativeRoute> burning_castle_open_chamber_route(UObject* pawn,UObject* target,
+        UObject* library,UObject* mesh,Vec3 start,WalkingAxes axes,double scale,bool ground_check,
+        std::uint64_t path_id,bool log_query) {
+    if(!burning_castle_chamber_exit(target)||!story_actor_available(pawn,target,true))return {};
+    constexpr ActivationBox hall{{-12350.,-620.,1180.},{875.,920.,175.},0.};
+    constexpr Vec3 landing{-11648.,22.,1182.15},threshold{-11554.,22.,1182.15};
+    // The mesh cuts across the rail and the bodies on the central stairs.
+    // Keep the clear side to the landing, then go behind the encounter.
+    constexpr ActivationBox stairwell{{-12750.,-410.,805.},{1390.,1030.,435.},0.};
+    constexpr std::array stair_turns{
+        Vec3{-13901.,336.,432.72},Vec3{-13142.,336.,792.13},Vec3{-12610.,336.,792.13},
+        Vec3{-12610.,-484.,814.42},Vec3{-12610.,-947.,1079.95},Vec3{-12610.,-1276.,1182.44},
+        Vec3{-12393.,-1276.,1182.44},Vec3{-12338.,-1255.,1182.15},Vec3{-12254.,-1186.,1182.15},
+        Vec3{-12188.,-1180.,1182.15},Vec3{-12188.,-693.,1182.15},Vec3{-12043.,-693.,1182.15},
+        Vec3{-12043.,22.,1182.15},threshold
+    };
+    if(inside_box(stairwell,start)&&start.x<-12048.)
+        if(auto route=verified_trigger_turns(pawn,target,start,stairwell,stair_turns,axes,scale,ground_check,path_id,
+            1800,log_query?"King's chamber stair approach":"",true))return route;
+    constexpr std::array final_turn{Vec3{-12043.,-690.,1182.15},Vec3{-12043.,22.,1182.15},threshold};
+    if(auto route=verified_trigger_turns(pawn,target,start,hall,final_turn,axes,scale,ground_check,path_id,
+        1000,{},true))return route;
+    if(!current_walking_mesh(pawn,library,mesh))return {};
+
+    // The open trigger projects onto a separate polygon beyond the door.
+    // Route to the connected landing, then sweep the actual threshold.
+    auto prefix=burning_castle_east_return(pawn,library,mesh,start,landing,scale,false);
+    if(!prefix)prefix=direct_nav::find_path(direct_navigation_api(),pawn,library,mesh,start,landing);
+    if(!prefix->valid||prefix->points.size()<2||
+       std::hypot(prefix->points.back().x-landing.x,prefix->points.back().y-landing.y)>scale*.12)return {};
+    const auto box=capture_activation_box(target);
+    const auto sweep=box?capture_capsule_sweep(pawn):std::nullopt;
+    if(!sweep)return {};
+    std::optional<CapsuleSweep::Contact> contact;
+    const auto support=sweep->ground_probe(&contact).project(prefix->points.back());
+    const auto end=support?room_lane(*sweep,hall,*support,threshold,scale):std::nullopt;
+    const auto arrival=end?activation_approach(*box,{sweep->radius,sweep->half_height},*end,scale):std::nullopt;
+    if(!arrival)return {};
+    prefix->points.back()=*support;
+    prefix->points.push_back(arrival->point);
+    return walk_on_live_floor(pawn,library,mesh,std::move(prefix->points),axes,scale,ground_check,path_id,
+        arrival->arrival_metres);
+}
+
+std::optional<NativeRoute> colosseum_lobby_route(UObject* pawn,UObject* target,Vec3 start,
+        WalkingAxes axes,double scale,bool ground_check,std::uint64_t path_id,bool log_query) {
+    if(read<int>(target,L"m_UniqueId")!=1||
+       path(target)!=L"/Game/Map/Town/01Gra/01Gra_05/GD/Town_01Gra_05_01_GD.Town_01Gra_05_01_GD:"
+           L"PersistentLevel.BP_MapTransitionTrigger_C_1"||!story_actor_available(pawn,target,true))return {};
+    // Native walking polygons end before the courtyard. Follow the lower
+    // plaza around the retaining wall, up both flights, and into the doorway.
+    constexpr ActivationBox grounds{{26700.,-6800.,274.},{2475.,3650.,335.},0.};
+    constexpr std::array turns{
+        Vec3{25276.,-4067.,2.15},Vec3{24794.,-4067.,2.15},Vec3{24501.,-4476.,2.15},
+        Vec3{24501.,-6225.,2.15},Vec3{24845.,-6225.,2.15},
+        Vec3{24845.,-6750.,197.75},Vec3{24845.,-7208.,202.12},Vec3{25252.,-7208.,325.05},
+        Vec3{25892.,-7208.,402.15},Vec3{26421.,-7208.,502.15},Vec3{28898.,-7208.,502.15}
+    };
+    return verified_trigger_turns(pawn,target,start,grounds,turns,axes,scale,ground_check,path_id,
+        1600,log_query?"Colosseum lobby approach":"",true);
+}
+
 std::optional<NativeRoute> kolobos_bridge_walk(UObject* pawn,UObject* target,Vec3 start,
         WalkingAxes axes,double scale,bool ground_check,std::uint64_t path_id) {
     if(actor_world(target)!=actor_world(pawn))return {};
@@ -5386,7 +5448,12 @@ std::optional<NativeRoute> route_on_mesh(UObject* p,UObject* target,Vec3 destina
         if(auto route=felicitas_exit_approach(p,target,*start,*axes,*scale,ground_check,path_id))return route;
     if(mobliz_service_lift_world(world))
         if(auto route=mobliz_service_lift_walk(p,target,*start,*axes,*scale,ground_check,path_id))return route;
+    if(transition&&path(world)==L"/Game/Map/Town/01Gra/01Gra_05/Town_01Gra_05_PL.Town_01Gra_05_PL")
+        if(auto route=colosseum_lobby_route(p,target,*start,*axes,*scale,ground_check,path_id,log_query))return route;
     if(burning_castle_world(world)) {
+        if(transition)
+            if(auto route=burning_castle_open_chamber_route(p,target,library,mesh,*start,*axes,*scale,ground_check,path_id,log_query))
+                return route;
         if(auto route=burning_castle_ladder_route(p,target,library,mesh,*start,*axes,*scale,ground_check,path_id))return route;
         if(auto route=burning_castle_chamber_route(p,target,library,mesh,*start,*axes,*scale,ground_check,path_id))return route;
         if(inside_box(castle_north_chest_floor,*start)&&actor_world(target)==world&&

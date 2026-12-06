@@ -63,6 +63,7 @@ bool wind_entrance_pickup_ready(resonance::unreal::UObject* pawn,resonance::unre
 // These interactables need an approach to the live prompt box rather than the actor origin.
 bool requires_checked_interaction_box(resonance::unreal::UObject* actor);
 std::optional<bool> burning_castle_door_open(resonance::unreal::UObject* actor);
+bool burning_castle_chamber_exit(resonance::unreal::UObject* actor);
 std::optional<bool> kol_inn_door_open(resonance::unreal::UObject* actor);
 std::optional<bool> siren_tower_door_open(resonance::unreal::UObject* actor);
 std::optional<ActivationBox> capture_oblivion_reward_passage(resonance::unreal::UObject* pawn,resonance::unreal::UObject* actor);

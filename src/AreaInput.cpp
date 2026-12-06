@@ -307,6 +307,8 @@ const char* person_label(UObject* npc) {
     constexpr std::wstring_view deck=L"/Game/Map/Town/00Com/00Com_03/EV/Town_00Com_03_01_EV."
         L"Town_00Com_03_01_EV:PersistentLevel.";
     const auto actor_path=path(npc);
+    if(const auto* label=exact_placement_label(AreaKind::Person,actor_path,read<int>(npc,L"m_UniqueId",2052).value_or(-1)))
+        return label;
     if(actor_path.starts_with(deck)) {
         const auto placement=std::wstring_view(actor_path).substr(deck.size());
         if(placement==L"BP_MapUnit_NPC_C_6")return "Aileen";
@@ -735,6 +737,8 @@ const OblivionRewardDoor* oblivion_reward_door(UObject* actor,bool passage=false
     return nullptr;
 }
 const char* authored_transition_label(int map_id,UObject* actor,const EffectiveTransition& transition) {
+    if(map_id==3020&&!transition.event_only&&transition.map_id==3020&&transition.point_id==5&&
+       burning_castle_chamber_exit(actor))return "Passage to the king's chamber";
     if(thunderclap_far_passage(map_id,actor)) {
         if(transition.event_only&&transition.map_id==-1&&transition.point_id==-1)return "Far-side mountain passage";
         if(!transition.event_only&&transition.map_id==1000&&transition.point_id==43)return "Far-side exit to the world map";
@@ -1442,6 +1446,11 @@ std::optional<bool> burning_castle_door_open(UObject* actor) {
     if((id==31&&suffix==L"BP_MapGimmick_Object_Door_C_1")||
        (id==23&&suffix==L"BP_MapGimmick_Object_Door_Child007_C_0"))return story_door_box_open(actor);
     return {};
+}
+bool burning_castle_chamber_exit(UObject* actor) {
+    return native_kind(actor,AreaKind::Exit)&&read<int>(actor,L"m_UniqueId",1040)==0&&
+        path(actor)==L"/Game/Map/Dng/01Gra/01Gra_42/GD/Dng_01Gra_42_01_GD.Dng_01Gra_42_01_GD:"
+            L"PersistentLevel.BP_MapTransitionTrigger_C_2";
 }
 std::optional<bool> kol_inn_door_open(UObject* actor) {
     if(!native_kind(actor,AreaKind::Door)||read<int>(actor,L"m_UniqueId",808)!=8||

@@ -25,6 +25,8 @@ Use the game's interaction button when Story guides you to a door, switch or per
 
 The mod follows the game's Text Language setting. French, German, Spanish (Spain), Japanese, Korean, Simplified Chinese and Traditional Chinese use the screen reader for displayed subtitles and audio descriptions. English audio descriptions use recordings.
 
+In 0.2.88, Story and Exits guide you to the open king’s chamber after a treasure detour. Exits names the Colosseum lobby entrance, and People identifies the Fledgling Staff and the other league desks. [0.2.88 beta notes](docs/release-notes-0.2.88.md)
+
 In 0.2.87, Story guides you back to the king’s doors from the burning castle’s treasure rooms. This beta also adds the Rebel Hideout tunnel ladder to Exits, repairs several routes near Mitra and Grandshelt, and adds two interactions in Rain’s house to Objects. [0.2.87 beta notes](docs/release-notes-0.2.87.md)
 
 In 0.2.85, Water Shrine guidance can recover from detours near the basin stairs, floating crates, and lower lift. Story leads to the upper pedestal and the Water Crystal chamber. [0.2.85 beta notes](docs/release-notes-0.2.85.md)
