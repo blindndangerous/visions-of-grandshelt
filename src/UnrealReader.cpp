@@ -7819,8 +7819,10 @@ NavigationFrame UnrealReader::navigation_frame(resonance::unreal::UObject* pawn,
     frame.ground_unavailable_reason=navigation_ground_reason_;
     if(automatic&&frame.path.valid) {
         const auto policy=capture_ground_policy(pawn,frame.path.world_to_metres);
-        if(policy)frame.ground_stop_margin_metres=policy->stop_margin_metres;
-        else {frame.walking_path=false;frame.ground_unavailable_reason="The character's walking and braking state could not be read.";}
+        if(policy) {
+            frame.ground_stop_margin_metres=policy->stop_margin_metres;
+            frame.ground_brake_reserve_metres=policy->brake_reserve_metres;
+        } else {frame.walking_path=false;frame.ground_unavailable_reason="The character's walking and braking state could not be read.";}
     }
     frame.route_unavailable_reason=navigation_path_reason_;
     return frame;
@@ -7863,6 +7865,7 @@ bool UnrealReader::recheck_floor_turn(UObject* pawn,NavigationFrame& frame,std::
     frame.path_id=navigation_path_id_=next_path_id;
     frame.ground=navigation_ground_=checked;
     frame.ground_stop_margin_metres=policy->stop_margin_metres;
+    frame.ground_brake_reserve_metres=policy->brake_reserve_metres;
     frame.bypass_rejoin=navigation_bypass_rejoin_=bypass_rejoin;
     log("NAV swept turn verified from="+coordinates(frame.position)+" waypoint="+coordinates(frame.path.points[1])+
         " path_id="+std::to_string(frame.path_id));

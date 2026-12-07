@@ -24,7 +24,7 @@ std::optional<Vec3> walking_stick(Vec3 direction,const WalkingAxes&);
 inline constexpr double navigation_path_max_age=.6;
 // Fixed reaction and position part of the walking stop margin, metres.
 inline constexpr double walking_stop_reserve_metres=1.5;
-struct WalkingGroundPolicy { GroundBudget budget; double stop_margin_metres{}; };
+struct WalkingGroundPolicy { GroundBudget budget; double stop_margin_metres{},brake_reserve_metres{}; };
 std::optional<WalkingGroundPolicy> walking_ground_policy(double speed_world,double velocity_world,
     double braking_world,double world_to_metres);
 std::optional<GroundBudget> ground_window_budget(const PathSnapshot&,GroundBudget);
@@ -81,6 +81,8 @@ struct NavigationFrame {
     std::uint64_t path_id{}; // Changes for each native query, including identical-point replans.
     std::optional<GroundCoverage> ground; // Verified prefix of this same full path.
     double ground_stop_margin_metres{1.5};
+    // Speed-independent reserve plus reaction distance within the margin.
+    double ground_brake_reserve_metres{walking_stop_reserve_metres};
     std::string ground_unavailable_reason;
     double arrival_metres{.5}; // An owned activation-volume approach may require a smaller stop radius.
     bool activation_reached{}; // Current standing capsule overlaps the verified target volume.
@@ -166,7 +168,8 @@ private:
     std::vector<Vec3> points_;
     std::size_t waypoint_{1};
     double path_sample_{-1},last_sample_{-1},progress_sample_{};
-    double ground_hold_sample_{-1}; // Start of rest beside a grazing obstruction, or -1.
+    double ground_hold_sample_{-1}; // First frame of a hold beside a grazing obstruction, or -1.
+    double ground_rest_sample_{-1}; // Last 0.1-metre movement during that hold.
     Vec3 ground_hold_position_;
     std::uint64_t path_id_{};
     Vec3 progress_position_;

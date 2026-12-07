@@ -47,7 +47,8 @@ std::optional<WalkingGroundPolicy> walking_ground_policy(double speed_world,doub
     const double calls=std::ceil(horizon/.2)*2.+32.;
     if(!std::isfinite(margin)||!std::isfinite(horizon)||!std::isfinite(calls)||
        calls>=static_cast<double>(std::numeric_limits<std::size_t>::max()))return {};
-    return WalkingGroundPolicy{GroundBudget{horizon,.2,std::max<std::size_t>(160,static_cast<std::size_t>(calls))},margin};
+    return WalkingGroundPolicy{GroundBudget{horizon,.2,std::max<std::size_t>(160,static_cast<std::size_t>(calls))},margin,
+        walking_stop_reserve_metres+speed*.1};
 }
 std::optional<GroundBudget> ground_window_budget(const PathSnapshot& path,GroundBudget budget) {
     if(!path.valid||path.partial||path.points.size()<2||path.points.size()>4096||
@@ -120,6 +121,7 @@ constexpr double origin_radius=2;
 constexpr double progress_distance=.1;
 constexpr double blocked_seconds=1.5;
 constexpr double ground_hold_seconds=1;    // Rest beside a grazing obstruction before announcing it.
+constexpr double ground_hold_cap_seconds=3; // Longest hold, even while the player drifts.
 constexpr double corner_tolerance=.3;      // Same next route point across replans, metres.
 constexpr double endpoint_tolerance=1;     // Endpoint jitter or slow target drift, metres.
 constexpr double rejoin_vertex_tolerance=.01; // Avoid a synthetic edge beside the original native vertex.
@@ -473,7 +475,8 @@ bool geometry(const NavigationFrame& f) {
 }
 bool ground_matches(const NavigationFrame& f) {
     if(!f.ground||!f.path_id||f.ground->path_id!=f.path_id||
-       !std::isfinite(f.ground_stop_margin_metres)||f.ground_stop_margin_metres<0)return false;
+       !std::isfinite(f.ground_stop_margin_metres)||f.ground_stop_margin_metres<0||
+       !std::isfinite(f.ground_brake_reserve_metres)||f.ground_brake_reserve_metres<0)return false;
     const auto& g=*f.ground;const auto& points=f.path.points;
     if(g.end.segment<1||g.end.segment>=points.size()||!std::isfinite(g.end.fraction)||g.end.fraction<0||g.end.fraction>1)return false;
     if(g.swept_ground) {
@@ -566,6 +569,8 @@ NavigationUpdate NavigationFollower::start(NavigationMode requested,const Naviga
     mode_=requested;world_=f.world;player_=f.player;target_=f.target;
     progress_position_=f.position;progress_sample_=f.sample_seconds;
     auto out=observe(f);
+    // Starting at rest inside the stop margin cannot clear by slowing down.
+    if(out.mode!=NavigationMode::Off&&ground_hold_sample_>=0)out=stop(ground_stop_reason(GroundLimit::Obstruction));
     // The newly requested mode has not supplied input yet if activation failed.
     out.stopped_auto=previous_auto;
     if(out.mode!=NavigationMode::Off) {
@@ -581,7 +586,7 @@ NavigationUpdate NavigationFollower::start(NavigationMode requested,const Naviga
                 message+=" "+trf("Walking route is {0} metres.",{std::to_string(std::lround(metres))});
         }
         if(!out.speech.empty())out.speech.front().text=message+" "+out.speech.front().text;
-        else if(out.beacon||out.floor_turn_waypoint||ground_hold_sample_>=0)out.speech.push_back({message,true});
+        else if(out.beacon||out.floor_turn_waypoint)out.speech.push_back({message,true});
     }
     return out;
 }
@@ -603,7 +608,7 @@ NavigationUpdate NavigationFollower::stop(std::string reason) {
     beacon_audio_=false;
     waiting_for_route_=false;retried_blockage_=false;
     points_.clear();waypoint_=1;path_sample_=-1;last_sample_=-1;progress_sample_=0;progress_position_={};path_id_=0;
-    ground_hold_sample_=-1;ground_hold_position_={};
+    ground_hold_sample_=ground_rest_sample_=-1;ground_hold_position_={};
     return out;
 }
 void NavigationFollower::pause() {
@@ -741,29 +746,34 @@ NavigationUpdate NavigationFollower::observe(const NavigationFrame& f,bool expli
         const auto location=route_progress(f.path,f.position,waypoint_,f.ground->follow_surface);
         const auto progress=location?(f.ground->follow_surface?horizontal_arc_metres(f.path,*location):route_arc_metres(f.path,*location)):std::nullopt;
         const auto end=f.ground->follow_surface?horizontal_arc_metres(f.path,f.ground->end):route_arc_metres(f.path,f.ground->end);
-        if(!progress||!end||*end-*progress<=f.ground_stop_margin_metres) {
+        // Less than a step of ground past the brake reserve gives no usable input.
+        const auto stop_at=std::max(f.ground_stop_margin_metres,f.ground_brake_reserve_metres+progress_distance);
+        if(!progress||!end||*end-*progress<=stop_at) {
             // A grazing capsule contact often clears after the walker slows
             // and the route is planned again. Release input and keep the
-            // regular route refreshes running; announce only after a second at rest.
+            // regular route refreshes running; announce after a second at
+            // rest, or three seconds in all.
             if(progress&&end&&f.ground->limit==GroundLimit::Obstruction&&!f.ground->penetrating_contact) {
-                if(ground_hold_sample_<0||distance(f.position,ground_hold_position_)/scale>=progress_distance) {
-                    ground_hold_position_=f.position;ground_hold_sample_=f.sample_seconds;
+                if(ground_hold_sample_<0)ground_hold_sample_=f.sample_seconds;
+                if(ground_rest_sample_<0||distance(f.position,ground_hold_position_)/scale>=progress_distance) {
+                    ground_hold_position_=f.position;ground_rest_sample_=f.sample_seconds;
                 }
-                if(f.sample_seconds-ground_hold_sample_<ground_hold_seconds) {
-                    progress_position_=f.position;progress_sample_=f.sample_seconds;
+                if(f.sample_seconds-ground_rest_sample_<ground_hold_seconds&&
+                   f.sample_seconds-ground_hold_sample_<ground_hold_cap_seconds)
                     return {.mode=mode_};
-                }
             }
             auto out=stop(ground_stop_reason(f.ground->limit));
             out.stopped_for_projection=f.ground->limit==GroundLimit::Projection;
             if(progress&&end)out.movement_ground_metres=*end-*progress;
             return out;
         }
-        // Brake for the fixed part of the stop margin as well, so rising
-        // speed cannot grow the margin past the verified ground.
-        movement_ground_metres=*end-*progress-std::min(walking_stop_reserve_metres,f.ground_stop_margin_metres);
+        // Brake for the reserve and reaction parts of the stop margin as
+        // well, so rising speed cannot grow the margin past the verified ground.
+        movement_ground_metres=*end-*progress-std::min(f.ground_brake_reserve_metres,f.ground_stop_margin_metres);
     }
-    ground_hold_sample_=-1;
+    // Only real progress ends a hold; a frame just outside the margin does not.
+    if(ground_hold_sample_>=0&&distance(f.position,ground_hold_position_)/scale>=progress_distance)
+        ground_hold_sample_=ground_rest_sample_=-1;
     if(mode_==NavigationMode::Automatic) {
         auto moved=distance(f.position,progress_position_)/scale;
         auto minimum_progress=std::min(progress_distance,f.arrival_metres);

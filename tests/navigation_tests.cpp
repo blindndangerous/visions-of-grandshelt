@@ -334,14 +334,16 @@ void grazing_obstruction_holds_before_stopping() {
     out=nav.observe(obstructed(1.2,{-30,0,0},1.5));
     require(out.mode==Mode::Automatic&&out.movement&&out.movement_ground_metres&&near(*out.movement_ground_metres,2.7-1.5),
         "at rest the shorter margin resumes walking and the speed limit keeps the fixed reserve");
-    out=nav.observe(obstructed(2,{-30,0,0},3));
+    out=nav.observe(obstructed(1.5,{-60,0,0},1.5));
+    require(out.mode==Mode::Automatic&&out.movement,"real progress after a hold keeps walking");
+    out=nav.observe(obstructed(2,{-60,0,0},3));
     require(out.mode==Mode::Automatic&&!out.movement,"a later grazing contact holds again");
-    out=nav.observe(obstructed(2.5,{-30,0,0},3));
+    out=nav.observe(obstructed(2.5,{-60,0,0},3));
     require(out.mode==Mode::Automatic&&!out.movement&&out.speech.empty(),"less than a second at rest keeps waiting for a replan");
-    out=nav.observe(obstructed(3.01,{-30,0,0},3));
+    out=nav.observe(obstructed(3.01,{-60,0,0},3));
     require(out.mode==Mode::Off&&out.stopped_auto&&speech(out).find("ground ahead is blocked")!=std::string::npos,
         "a second at rest against the same obstruction announces the block");
-    require(out.movement_ground_metres&&near(*out.movement_ground_metres,2.7),"the ground stop reports its remaining verified distance");
+    require(out.movement_ground_metres&&near(*out.movement_ground_metres,2.4),"the ground stop reports its remaining verified distance");
 
     NavigationFollower penetrating;penetrating.start(Mode::Automatic,frame());
     out=penetrating.observe(obstructed(.1,{0,0,0},3.5,true));
@@ -352,8 +354,65 @@ void grazing_obstruction_holds_before_stopping() {
     require(out.mode==Mode::Off&&out.stopped_auto,"other ground limits keep stopping at the margin");
     NavigationFollower held_start;
     out=held_start.start(Mode::Automatic,obstructed(0,{0,0,0},3.5));
-    require(out.mode==Mode::Automatic&&!out.movement&&speech(out).find("Automatic walking on")!=std::string::npos,
-        "starting beside a grazing contact still confirms the mode");
+    require(out.mode==Mode::Off&&speech(out).find("ground ahead is blocked")!=std::string::npos&&
+        speech(out).find("Automatic walking on")==std::string::npos,
+        "starting at rest beside an obstruction reports the block instead of turning on");
+
+    // Remaining distance dithering around the margin must not keep the walker silent.
+    NavigationFollower dither;dither.start(Mode::Automatic,frame());
+    out={};
+    double stopped_at=-1;
+    for(int i=1;i<=40&&stopped_at<0;++i) {
+        const double now=i*.25;
+        out=dither.observe(obstructed(now,{-30,0,0},i%2?2.71:2.69));
+        if(out.mode==Mode::Off)stopped_at=now;
+        else require(out.speech.empty(),"a dithering hold stays quiet until it stops");
+    }
+    require(stopped_at>0&&stopped_at<=1.25+1e-9&&speech(out).find("ground ahead is blocked")!=std::string::npos,
+        "passing frames without progress do not restart the rest timer");
+
+    // Slow drift beside the obstruction is capped.
+    NavigationFollower drift;drift.start(Mode::Automatic,frame());
+    stopped_at=-1;
+    for(int i=1;i<=40&&stopped_at<0;++i) {
+        const double now=i*.3;
+        out=drift.observe(obstructed(now,{-12.*(i/3),0,0},3.5)); // 0.12 metres every 0.9 seconds.
+        if(out.mode==Mode::Off)stopped_at=now;
+        else require(out.speech.empty(),"a drifting hold stays quiet until the cap");
+    }
+    require(stopped_at>=3.3-1e-9&&stopped_at<=3.3+1e-9&&speech(out).find("ground ahead is blocked")!=std::string::npos,
+        "movement restarts the rest timer, but the hold ends 3 seconds after it began");
+
+    // Hold frames count toward the ordinary blocked-progress timer.
+    NavigationFollower timer;timer.start(Mode::Automatic,frame(0,{-30,0,0}));
+    for(double now:{.25,.5,.75})timer.observe(obstructed(now,{-30,0,0},2.71));
+    for(double now:{1.,1.25})require(timer.observe(obstructed(now,{-30,0,0},1)).replan==NavigationReplan::None,"passing frame before the timer");
+    require(timer.observe(obstructed(1.5,{-30,0,0},1)).replan==NavigationReplan::Blocked,
+        "a hold does not restart the blocked-progress timer");
+
+    // stop() ends a hold, so a new walk starts a fresh one.
+    NavigationFollower restart;restart.start(Mode::Automatic,frame());
+    restart.observe(obstructed(.1,{0,0,0},3.5));
+    out=restart.start(Mode::Automatic,frame(5));
+    require(out.mode==Mode::Automatic&&out.movement,"a restart beside clear ground walks");
+    out=restart.observe(obstructed(5.1,{0,0,0},3.5));
+    require(out.mode==Mode::Automatic&&!out.movement&&out.speech.empty(),"a restart begins a new hold");
+
+    // A walker settled where the verified ground only just exceeds the
+    // margin would get no usable input; hold and announce the block.
+    NavigationFollower settled;settled.start(Mode::Automatic,frame());
+    out=settled.observe(obstructed(.25,{-145,0,0},1.5));
+    require(out.mode==Mode::Automatic&&!out.movement,"no input is sent for less than a step of verified ground");
+    out=settled.observe(obstructed(1.3,{-145,0,0},1.5));
+    require(out.mode==Mode::Off&&speech(out).find("ground ahead is blocked")!=std::string::npos,
+        "a settled walker hears the block within the hold");
+
+    // The speed limit reserves the reaction distance the gate includes.
+    NavigationFollower reserve;reserve.start(Mode::Automatic,frame());
+    auto fast=obstructed(.25,{0,0,0},2);fast.ground_brake_reserve_metres=1.7;
+    out=reserve.observe(fast);
+    require(out.movement&&out.movement_ground_metres&&near(*out.movement_ground_metres,3-1.7),
+        "the speed limit subtracts the reserve plus the speed-dependent reaction distance");
 }
 void surface_following_corridor_and_progress() {
     auto pending=frame();pending.ground->requires_surface=true;NavigationFollower unfinished;
