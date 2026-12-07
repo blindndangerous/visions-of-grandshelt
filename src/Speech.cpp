@@ -12,24 +12,29 @@
 #include <cstdio>
 namespace resonance {
 namespace {
-std::mutex log_mutex; bool log_dated=false;
+std::mutex log_mutex; bool log_dated=false; std::filesystem::path log_path;
 // Never destroyed, so a line logged during process exit cannot reach a dead stream.
 std::ofstream& log_stream=*new std::ofstream;
 }
 // Each launch keeps the last log as <name>.previous.log and starts a new file.
+// If the last log cannot be renamed, the new session is appended to it instead.
 void set_log_path(const std::filesystem::path& path) {
     std::lock_guard lock(log_mutex);
     log_stream.close();
+    log_path=path;
     auto previous=path;
     previous.replace_extension(L".previous"+path.extension().wstring());
-    std::error_code ignored;
-    std::filesystem::rename(path,previous,ignored);
-    log_stream.open(path,std::ios::trunc|std::ios::binary);
+    std::error_code not_renamed;
+    std::filesystem::rename(path,previous,not_renamed);
+    log_stream.open(path,(not_renamed?std::ios::app:std::ios::trunc)|std::ios::binary);
     log_dated=false;
 }
 // The first line of a new log (the START line) carries the local date and time.
+// While the file cannot be opened, each line retries in append mode, as before.
 void log(const std::string& message) {
     std::lock_guard lock(log_mutex);
+    if(!log_stream.is_open()&&!log_path.empty()) log_stream.open(log_path,std::ios::app|std::ios::binary);
+    if(!log_stream.is_open()) return;
     log_stream<<GetTickCount64()<<' ';
     if(!log_dated) {
         SYSTEMTIME now{};GetLocalTime(&now);
