@@ -1470,21 +1470,31 @@ struct NavigationProjection {
     bool on_mesh{};
     Vec3 position;
 };
-std::optional<NavigationProjection> project_navigation(UObject* pawn,UObject* system,UObject* mesh,
-        Vec3 point,Vec3 extent={}) {
-    alignas(16) std::array<std::byte,104> params{};
+using ProjectionParams=std::array<std::byte,104>;
+UFunction* projection_function(UObject* system) {
+    return navigation_function(system,L"K2_ProjectPointToNavigation",96,static_cast<int>(sizeof(ProjectionParams)));
+}
+// For many projections in one synchronous check: function comes from
+// projection_function(system) at the start of that check. The system is still
+// checked on every call; only the function lookup is shared.
+std::optional<NavigationProjection> project_navigation_with(UFunction* function,UObject* pawn,UObject* system,
+        UObject* mesh,Vec3 point,Vec3 extent={}) {
+    if(!function||!valid(system))return {};
+    alignas(16) ProjectionParams params{};
     nav_put(params,0,pawn);
     nav_put(params,8,point);
     nav_put(params,56,mesh);
     nav_put(params,72,extent);
-    auto* function=navigation_function(system,L"K2_ProjectPointToNavigation",96,static_cast<int>(params.size()));
-    if(!function)return {};
     stage="native navigation K2_ProjectPointToNavigation";
     system->ProcessEvent(function,params.data());
     if(!nav_get<bool>(params,96))return NavigationProjection{};
     const auto surface=nav_get<Vec3>(params,32);
     if(!finite(surface))return {};
     return NavigationProjection{true,surface};
+}
+std::optional<NavigationProjection> project_navigation(UObject* pawn,UObject* system,UObject* mesh,
+        Vec3 point,Vec3 extent={}) {
+    return project_navigation_with(projection_function(system),pawn,system,mesh,point,extent);
 }
 direct_nav::Api direct_navigation_api() {
     return direct_nav::exact_build_api([](const void* weak)->void* {
@@ -2836,9 +2846,11 @@ std::optional<GroundCoverage> ordinary_ground_path(UObject* pawn,UObject* librar
         if(blocked&&*blocked)obstruction=std::array{a,b,hit};
         return blocked;
     };
+    // One function lookup serves every projection of this synchronous check.
+    auto* const projection=projection_function(library);
     probe.project=[&](Vec3 point)->std::optional<Vec3> {
         stage="native selected-mesh ground projection";
-        const auto surface=project_navigation(pawn,library,mesh,point,extent);
+        const auto surface=project_navigation_with(projection,pawn,library,mesh,point,extent);
         return surface&&surface->on_mesh?std::optional<Vec3>{surface->position}:std::nullopt;
     };
     const auto local_budget=ground_window_budget(path,native_budget);
