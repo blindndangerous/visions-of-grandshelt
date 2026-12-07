@@ -430,10 +430,64 @@ void grazing_obstruction_holds_before_stopping() {
     require(out.movement&&out.movement_ground_metres&&near(*out.movement_ground_metres,3-1.7),
         "the speed limit subtracts the reserve plus the speed-dependent reaction distance");
 }
+NavigationFrame stalled(NavigationFrame f,double stall) {f.stall_seconds=stall;return f;}
+void stall_credit_edges() {
+    // A floor-turn recheck passes the same frame again with a later stamp and
+    // a larger stall; only the new 0.1 seconds is credited the second time.
+    NavigationFollower turn;turn.start(Mode::Automatic,frame());
+    require(turn.observe(stalled(frame(1.4),.3)).replan==NavigationReplan::None,"a stalled frame is not lost progress");
+    require(turn.observe(stalled(frame(1.5),.4)).replan==NavigationReplan::None,"the turn recheck stall is credited");
+    require(turn.observe(frame(1.85)).replan==NavigationReplan::None,"1.45 seconds outside checks is not yet blocked");
+    auto out=turn.observe(frame(1.95));
+    require(out.replan==NavigationReplan::Blocked&&out.blocked_progress&&std::abs(out.blocked_progress->seconds-1.55)<1e-9,
+        "a re-observed frame credits each stalled interval once");
+
+    // Checks of a second between frames do not count toward the hold cap,
+    // even while sideways sway keeps restarting the rest timer.
+    NavigationFollower hold;hold.start(Mode::Automatic,frame());
+    require(!hold.observe(obstructed(.1,{-30,0,0},3.5)).movement,"a grazing contact holds input");
+    for(int k=1;k<=12;++k) {
+        out=hold.observe(stalled(obstructed(.1+1.25*k,{-30,12.*(k%2),0},3.5),1));
+        if(k<12)require(out.mode==Mode::Automatic&&out.speech.empty(),"check time is not time in the hold");
+    }
+    require(out.mode==Mode::Off&&speech(out).find("ground ahead is blocked")!=std::string::npos,
+        "the hold still ends after three seconds outside the checks");
+
+    // A verified end that moves a metre or more is a different obstruction:
+    // the hold and its rest timer start again.
+    NavigationFollower moved;moved.start(Mode::Automatic,frame());
+    require(!moved.observe(obstructed(.1,{-30,0,0},3.5)).movement,"a grazing contact holds input");
+    auto further=obstructed(.6,{-30,0,0},2.71);
+    further.ground=GroundCoverage{1,{2,.5},{-200,200,0},4,false,GroundLimit::Obstruction,10};
+    require(moved.observe(further).movement.has_value(),"a metre more of verified ground walks on");
+    out=moved.observe(obstructed(1.2,{-30,0,0},3.5));
+    require(out.mode==Mode::Automatic&&!out.movement&&out.speech.empty(),"a new obstruction point starts a new hold");
+}
+void real_block_under_repeated_checks() {
+    // Each frame carries a 2-second check and 0.25 s of game time. A player
+    // who cannot move still hears about it within the 8-second wall cap.
+    NavigationFollower stuck;stuck.start(Mode::Automatic,frame());
+    double blocked_at=-1,stopped_at=-1;
+    for(int k=1;k<=20&&stopped_at<0;++k) {
+        const double now=2.25*k;
+        const auto out=stuck.observe(stalled(frame(now),2));
+        if(out.replan==NavigationReplan::Blocked&&blocked_at<0)blocked_at=now;
+        if(out.mode==Mode::Off)stopped_at=now;
+    }
+    require(blocked_at>0&&blocked_at<=8+2.25+1e-9,"a real block under long checks replans within the wall cap");
+    require(stopped_at>0&&stopped_at-blocked_at<=8+2.25+1e-9,"its retry stops within the wall cap as well");
+
+    // The Olderion pattern: 1.9-second checks every 0.25 s of game time. A
+    // slow walker gaining 0.1 m only every second frame never reaches it.
+    NavigationFollower slow;slow.start(Mode::Automatic,frame());
+    for(int k=1;k<=28;++k) {
+        const auto out=slow.observe(stalled(frame(2.15*k,{-5.*k,0,0}),1.9));
+        require(out.mode==Mode::Automatic&&out.replan==NavigationReplan::None,"a moving walker under long checks is not blocked");
+    }
+}
 void own_ground_check_is_not_lost_progress() {
     // The mod's own ground check can hold the game thread for seconds; the
     // reader reports that time as stall_seconds before the frame's stamp.
-    const auto stalled=[](NavigationFrame f,double stall){f.stall_seconds=stall;return f;};
     for(const double stall:{2.,0.}) {
         NavigationFollower nav;
         require(nav.start(Mode::Automatic,frame()).movement.has_value(),"clear ground starts walking");
@@ -985,7 +1039,7 @@ void directional_beacon() {
 int main() {
     try {
         native_walking_basis();activation_endpoint_arrival();native_agent_and_speed_policy();capsule_speed_bound();manual_and_auto();corners_and_replanning();cancellation_guards();freshness_blocking_and_geometry();arrival_and_explicit_mode_switch();
-        chatter_and_turns();manual_without_ground_proof();active_target_following();native_route_failure_feedback();target_read_failure_feedback();speech_output_priority();grazing_obstruction_holds_before_stopping();own_ground_check_is_not_lost_progress();surface_following_corridor_and_progress();
+        chatter_and_turns();manual_without_ground_proof();active_target_following();native_route_failure_feedback();target_read_failure_feedback();speech_output_priority();grazing_obstruction_holds_before_stopping();own_ground_check_is_not_lost_progress();stall_credit_edges();real_block_under_repeated_checks();surface_following_corridor_and_progress();
         verified_capsule_routes();walking_path_around_a_town_building();nearby_target_does_not_require_a_route();capsule_route_renewal_keeps_the_turn();
         slow_progress_into_a_narrow_interaction();reroute_from_live_position();directional_beacon();manual_beacon_tracks_live_position();rowing_around_obstacles();
         std::cout<<"Navigation follower checks passed\n";return 0;

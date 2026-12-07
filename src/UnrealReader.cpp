@@ -8181,6 +8181,8 @@ void UnrealReader::movement_tick() {
     const bool checking_floor_turn=update.floor_turn_waypoint!=0;
     if(checking_floor_turn) {
         frame.hold_floor_turn=!recheck_floor_turn(guard.pawn,frame,update.floor_turn_waypoint);
+        // A passing recheck stamps its own work; a failed one is still a stall.
+        if(frame.hold_floor_turn)restamp_after_check(frame);
         update=navigation_.observe(frame);
     }
     const auto blocked_progress=[&frame](const NavigationBlockedProgress& blocked) {

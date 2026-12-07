@@ -120,6 +120,10 @@ constexpr double arrival_radius=.5;
 constexpr double origin_radius=2;
 constexpr double progress_distance=.1;
 constexpr double blocked_seconds=1.5;
+// Wall time without progress, the mod's own checks included, that still
+// reports a block. The slowest checks seen take about 1.9 s per 0.25 s of
+// game time (Olderion), so this needs under 0.1 m in three such cycles.
+constexpr double blocked_wall_seconds=8;
 constexpr double ground_hold_seconds=1;    // Rest beside a grazing obstruction before announcing it.
 constexpr double ground_hold_cap_seconds=3; // Longest hold, even while the player drifts.
 constexpr double corner_tolerance=.3;      // Same next route point across replans, metres.
@@ -570,7 +574,7 @@ NavigationUpdate NavigationFollower::start(NavigationMode requested,const Naviga
     const bool previous_auto=mode_==NavigationMode::Automatic;
     stop("");
     mode_=requested;world_=f.world;player_=f.player;target_=f.target;
-    progress_position_=f.position;progress_sample_=stall_credited_=f.sample_seconds;
+    reset_progress(f);stall_credited_=f.sample_seconds;
     auto out=observe(f);
     // No automatic input runs yet, so slowing down cannot clear a hold that
     // begins on the starting frame; report the block instead of turning on.
@@ -611,7 +615,7 @@ NavigationUpdate NavigationFollower::stop(std::string reason) {
     announced_=false;announced_points_.clear();announced_angle_.reset();announced_sample_=0;
     beacon_audio_=false;
     waiting_for_route_=false;retried_blockage_=false;
-    points_.clear();waypoint_=1;path_sample_=-1;last_sample_=-1;progress_sample_=0;progress_position_={};path_id_=0;
+    points_.clear();waypoint_=1;path_sample_=-1;last_sample_=-1;progress_sample_=progress_wall_sample_=0;progress_position_={};path_id_=0;
     ground_hold_sample_=ground_rest_sample_=-1;ground_hold_position_=ground_hold_end_={};ground_hold_remaining_=0;stall_credited_=-1;
     return out;
 }
@@ -665,6 +669,9 @@ std::optional<WalkingBypass> NavigationFollower::remaining_bypass(const PathSnap
     points.erase(points.begin(),points.begin()+(next-1));
     points.front()=position;
     return remaining;
+}
+void NavigationFollower::reset_progress(const NavigationFrame& f) {
+    progress_position_=f.position;progress_sample_=progress_wall_sample_=f.sample_seconds;
 }
 void NavigationFollower::credit_stall(const NavigationFrame& f) {
     // Credit each stalled interval once: the reader can pass the same frame
@@ -812,10 +819,11 @@ NavigationUpdate NavigationFollower::observe(const NavigationFrame& f,bool expli
         }
         if(moved>=minimum_progress||(!new_path&&waypoint_!=previous_waypoint)) {
             retried_blockage_=false;
-            progress_position_=f.position;progress_sample_=f.sample_seconds;
+            reset_progress(f);
         } else if(f.beginning_movement||recovered) {
-            progress_position_=f.position;progress_sample_=f.sample_seconds;
-        } else if(f.sample_seconds-progress_sample_>=blocked_seconds) {
+            reset_progress(f);
+        } else if(f.sample_seconds-progress_sample_>=blocked_seconds||
+                  f.sample_seconds-progress_wall_sample_>=blocked_wall_seconds) {
             const NavigationBlockedProgress blocked{f.sample_seconds-progress_sample_,moved};
             if(retried_blockage_) {
                 auto out=stop(tr("Automatic walking stopped. Route is blocked."));
@@ -823,7 +831,7 @@ NavigationUpdate NavigationFollower::observe(const NavigationFrame& f,bool expli
                 return out;
             }
             retried_blockage_=true;
-            progress_position_=f.position;progress_sample_=f.sample_seconds;
+            reset_progress(f);
             return {.mode=mode_,.replan=NavigationReplan::Blocked,.blocked_progress=blocked};
         }
     }

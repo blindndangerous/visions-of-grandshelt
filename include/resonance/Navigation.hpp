@@ -167,6 +167,7 @@ private:
     NavigationUpdate arrive(std::string reason);
     NavigationUpdate wait_for_route(const std::string& reason);
     std::size_t advance_waypoint(Vec3 position,double scale,const GroundCoverage* ground,bool follow_outgoing=false) const;
+    void reset_progress(const NavigationFrame&);
     void credit_stall(const NavigationFrame&);
     NavigationMode mode_{NavigationMode::Off};
     std::string world_,player_,target_;
@@ -178,6 +179,7 @@ private:
     std::vector<Vec3> points_;
     std::size_t waypoint_{1};
     double path_sample_{-1},last_sample_{-1},progress_sample_{};
+    double progress_wall_sample_{}; // Last progress, the mod's own checks not credited.
     double ground_hold_sample_{-1}; // First frame of a hold beside a grazing obstruction, or -1.
     double ground_rest_sample_{-1}; // Last 0.1-metre movement during that hold.
     Vec3 ground_hold_position_;
