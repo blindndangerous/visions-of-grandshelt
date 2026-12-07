@@ -3109,6 +3109,11 @@ std::optional<GroundCoverage> ordinary_ground_path(UObject* pawn,UObject* librar
     if(actor_world(pawn)!=world||!current_walking_mesh(pawn,library,mesh))return fail("The walking area changed during its ground check.");
     if(!coverage)return fail("The ground ahead could not be inspected.");
     report_capsule_failure();
+    // Only a fine surface proof makes more mesh rays than the coarse call
+    // budget. Log its native ray cost and the part spent validating pointers.
+    if(const auto& cost=rays.stats();cost.rays>local_budget->max_native_calls)
+        log("NAV ground rays rays="+std::to_string(cost.rays)+" validations="+std::to_string(cost.validations)+
+            " ray_us="+std::to_string(cost.ray_us)+" validate_us="+std::to_string(cost.validate_us));
     if(!used_capsule&&coverage->limit==GroundLimit::Obstruction&&obstruction) {
         const auto point=[](Vec3 p){return std::to_string(p.x)+","+std::to_string(p.y)+","+std::to_string(p.z);};
         static std::string previous;
