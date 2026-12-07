@@ -2836,12 +2836,14 @@ std::optional<GroundCoverage> ordinary_ground_path(UObject* pawn,UObject* librar
     constexpr std::size_t max_corner_rechecks=8;
     direct_nav::SurfaceRayRetry corner_retry{scale*.025,0};
     std::size_t verified_corners=0;
+    // All mesh rays of this check share one pointer validation.
+    direct_nav::RaySession rays(mesh);
     probe.blocked=[&](Vec3 a,Vec3 b)->std::optional<bool> {
         if(!valid(mesh))return {};
         stage="native selected-mesh ground ray";
         Vec3 hit;
         const auto retries=corner_retry.remaining;
-        const auto blocked=direct_nav::raycast(mesh,a,b,&hit,&corner_retry);
+        const auto blocked=rays.raycast(a,b,&hit,&corner_retry);
         if(retries!=corner_retry.remaining&&blocked&&!*blocked)++verified_corners;
         if(blocked&&*blocked)obstruction=std::array{a,b,hit};
         return blocked;
