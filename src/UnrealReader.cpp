@@ -7682,6 +7682,17 @@ NavigationFrame UnrealReader::navigation_frame(resonance::unreal::UObject* pawn,
                         const auto ground=ordinary_ground_path(pawn,library,mesh,snapshot,navigation_path_id_,
                             policy->budget,reason,bypass.rejoin,proof);
                         if(!ground)return {};
+                        if(ground->limit==GroundLimit::Obstruction&&ground->metres<=policy->stop_margin_metres+1.5&&
+                           is_titan_sealing_stone(live_target)) {
+                            // Replan before the live braking margin stops the
+                            // walk at the next blocked turn after a detour.
+                            auto fresh=route_snapshot(pawn,live_target,goal,true,nullptr,navigation_path_id_);
+                            if(fresh&&fresh->ground&&
+                               (fresh->ground->reaches_end||fresh->ground->metres>ground->metres+.2)) {
+                                log("NAV Sealing Stone route replanned around the obstructed turn");
+                                return fresh;
+                            }
+                        }
                         return NativeRoute{std::move(snapshot),ground,{},navigation_activation_arrival_metres_,
                             false,navigation_room_door_,{},navigation_swept_mesh_,bypass.rejoin,navigation_capsule_room_,
                             navigation_door_approach_};

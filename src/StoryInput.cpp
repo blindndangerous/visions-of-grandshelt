@@ -3400,22 +3400,33 @@ std::vector<NativeMapMarker> capture_map_markers(UObject* pawn,UObject* game_ins
             const auto position=tracked_actor_position(actor);
             if(!position||!finite_point(*position))continue;
             auto marker_id=marker_identity_text({side_quest,side_quest?*tracked:-1,id,type,key});
-            // A selected Esper route can leave the minimap crop while walking
-            // around the mountain. Its entry must still pass the native display checks.
-            const bool retained=marker_id==selected_esper&&thunderclap_esper_marker(actor);
+            const bool titan_rumor=!side_quest&&*map==1000&&type==5&&key==1&&
+                path(actor)==L"/Game/Map/Wld/GD/Wld_GD.Wld_GD:PersistentLevel.BP_DestAreaBox_C_0";
+            // The revealed Sealing Stone is visible on the world map beyond
+            // the minimap crop. Keep it selectable after changing mounts.
+            const bool retained=titan_rumor||(marker_id==selected_esper&&thunderclap_esper_marker(actor));
             if(!side_quest&&!edge&&!retained&&!marker_within_minimap_range(std::hypot(position->x-origin->x,position->y-origin->y),
                 *projection,*zoom,range_x,range_y))continue;
-            // The landmark's position places the map icon. The associated
-            // transition supplies the destination name and interaction area.
-            std::optional<StoryExitRoute> passage;
-            if(!side_quest&&*map==1000&&is(actor,L"/Script/mucha.CPP_MapLandmarkPoint")&&!thunderclap_esper_marker(actor)) {
-                passage=capture_story_exit_route(pawn,actor);
-                if(!passage||passage->event_only)continue;
-            }
+            auto* target=actor;
+            auto target_position=*position;
             std::string label;
             if(side_quest)label=tracked_title;
-            else if(passage)label=passage->label;
-            else if(kind&&*kind)label=tr(kind);
+            else if(titan_rumor) {
+                // The rumor pin is centred inside the boulder. Route to its
+                // native check volume so guidance ends at an interaction.
+                const auto world_gimmicks=registered_story_gimmicks(world);
+                target=registered_gimmick(world_gimmicks,world,168,L"/Script/mucha.CPP_MapGimmick_BreakObject");
+                const auto prompt=target?capture_interaction_box(target,pawn):std::nullopt;
+                if(!prompt)continue;
+                target_position=prompt->center;
+                label=tr("Sealing Stone");
+            } else if(*map==1000&&is(actor,L"/Script/mucha.CPP_MapLandmarkPoint")&&!thunderclap_esper_marker(actor)) {
+                const auto passage=capture_story_exit_route(pawn,actor);
+                if(!passage||passage->event_only)continue;
+                target=passage->actor;
+                target_position=passage->position;
+                label=passage->label;
+            } else if(kind&&*kind)label=tr(kind);
             else if(kind) {
                 if(type==1)label=field_npc_label(actor);
                 if(label.empty())label=tr("Local resident");
@@ -3424,8 +3435,8 @@ std::vector<NativeMapMarker> capture_map_markers(UObject* pawn,UObject* game_ins
             NativeMapMarker marker;
             marker.id=std::move(marker_id);
             marker.label=std::move(label);
-            marker.actor=passage?passage->actor:actor;
-            marker.position=passage?passage->position:*position;
+            marker.actor=target;
+            marker.position=target_position;
             marker.side_quest=side_quest;
             marker.interactable=(units&&std::find(units->begin(),units->end(),marker.actor)!=units->end())||
                 (gimmicks&&std::find(gimmicks->begin(),gimmicks->end(),marker.actor)!=gimmicks->end());

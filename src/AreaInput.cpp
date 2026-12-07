@@ -1332,6 +1332,11 @@ std::optional<ActivationBox> capture_swing_door_trigger(UObject* pawn,UObject* a
     const auto overlap=overlap_facts(pawn,actor,trigger);
     return overlap&&enabled_overlap(*overlap)?owned_navigation_box(actor,trigger):std::nullopt;
 }
+bool is_titan_sealing_stone(UObject* actor) {
+    return is(actor,L"/Script/mucha.CPP_MapGimmick_BreakObject")&&read<int>(actor,L"m_UniqueId",808)==168&&
+        path(actor)==L"/Game/Map/Wld/GD/Wld_02Lan_GD.Wld_02Lan_GD:"
+            L"PersistentLevel.BP_MapGimmick_BreakObjectByNPC001_C_1";
+}
 namespace {
 bool mobliz_lever_memo(UObject* actor) {
     return live(actor)&&path(actor)==L"/Game/Map/Dng/04Dir/04Dir_41/GD/Dng_04Dir_41_02_GD.Dng_04Dir_41_02_GD:PersistentLevel.BP_MapGimmick_BlockObject010_C_1"&&
@@ -1666,6 +1671,11 @@ std::optional<ActivationBox> capture_interaction_box(UObject* actor,UObject* paw
     }
     if(research_lab_rope(actor))
         return player_overlap(object_value(actor,L"m_pRootBoxComponent",760));
+    if(is_titan_sealing_stone(actor)) {
+        if(byte_value(actor,L"m_MapInteractType",833)!=4||byte_call(actor,L"GetGimmickCondition")!=0||
+           !story_actor_available(pawn,actor))return {};
+        return player_overlap(object_value(actor,L"m_pRootBoxComponent",760));
+    }
     if(native_kind(actor,AreaKind::Person))
         return player_overlap(object_value(actor,L"m_pEventTriggerBox",2448));
     if(native_kind(actor,AreaKind::SavePoint))
@@ -1705,7 +1715,7 @@ bool requires_checked_interaction_box(UObject* actor) {
         native_kind(actor,AreaKind::Door)||native_kind(actor,AreaKind::ElevatorCall)||native_kind(actor,AreaKind::Elevator)||
         (native_kind(actor,AreaKind::Book)&&(library_book(actor)||placed_pot(actor)))||mobliz_lever_memo(actor)||
         story_check_trigger(actor)||streetcar_timetable(actor)||olderion_inn_door(actor)||chapter_four_story_door(actor)||
-        factory_shortcut_ladder(actor)||
+        factory_shortcut_ladder(actor)||is_titan_sealing_stone(actor)||
         is(actor,L"/Script/mucha.CPP_MapGimmick_Object_Raft");
 }
 
