@@ -42,7 +42,7 @@ fs::path module_path(HMODULE module) {
 void wait_for_reader(const fs::path& log, std::uint64_t started) {
     const auto deadline = GetTickCount64() + 90000;
     do {
-        switch (resonance::reader_start(log, started)) {
+        switch (resonance::reader_start(log, started, GetTickCount64())) {
         case resonance::ReaderStart::Ready: return;
         case resonance::ReaderStart::Unsupported:
             throw std::runtime_error("This Steam game build needs updated accessibility bindings.");

@@ -29,21 +29,33 @@ int main() {
         std::string old_session = "500 2026-12-06 20:00:00 START Visions of Grandshelt\n500 " + ready;
         while (old_session.size() < 4000) old_session += "600 NAV replan\n";
         write(log, old_session);
-        const std::uint64_t started = 1000;
-        check(reader_start(log, started) == ReaderStart::Waiting, "A line from an earlier launch counted as ready.");
+        const std::uint64_t started = 1000, now = 2000;
+        check(reader_start(log, started, now) == ReaderStart::Waiting, "A line from an earlier launch counted as ready.");
         write(log, "1001 2026-12-07 11:00:00 START Visions of Grandshelt\n");
-        check(reader_start(log, started) == ReaderStart::Waiting, "The reader was ready before its ready line.");
+        check(reader_start(log, started, now) == ReaderStart::Waiting, "The reader was ready before its ready line.");
         write(log, "1001 2026-12-07 11:00:00 START Visions of Grandshelt\n1002 " + ready);
-        check(reader_start(log, started) == ReaderStart::Ready, "A new log shorter than the last one hid the ready line.");
+        check(reader_start(log, started, now) == ReaderStart::Ready, "A new log shorter than the last one hid the ready line.");
         write(log, old_session + "1001 START Visions of Grandshelt\n1003 " + ready);
-        check(reader_start(log, started) == ReaderStart::Ready, "A log kept from the last launch hid the ready line.");
-        write(log, "900 ERROR old failure\n1001 START\n1002 ERROR unsupported game executable\n");
-        check(reader_start(log, started) == ReaderStart::Unsupported, "An unsupported executable was not reported.");
-        write(log, "900 ERROR old failure\n1001 START\n1002 ERROR hook failed\n");
-        check(reader_start(log, started) == ReaderStart::Failed, "A reader error was not reported.");
-        write(log, "900 ERROR old failure\n1001 START\n");
-        check(reader_start(log, started) == ReaderStart::Waiting, "An error from an earlier launch was reported.");
-        check(reader_start(dir / "missing.log", started) == ReaderStart::Waiting, "A missing log was not treated as waiting.");
+        check(reader_start(log, started, now) == ReaderStart::Ready, "A log kept from the last launch hid the ready line.");
+        write(log, "900 ERROR old failure\n1001 START Visions of Grandshelt\n1002 ERROR unsupported game executable\n");
+        check(reader_start(log, started, now) == ReaderStart::Unsupported, "An unsupported executable was not reported.");
+        write(log, "900 ERROR old failure\n1001 START Visions of Grandshelt\n1002 ERROR hook failed\n");
+        check(reader_start(log, started, now) == ReaderStart::Failed, "A reader error was not reported.");
+        write(log, "900 ERROR old failure\n1001 START Visions of Grandshelt\n");
+        check(reader_start(log, started, now) == ReaderStart::Waiting, "An error from an earlier launch was reported.");
+        // After a reboot the tick restarts, so lines kept from a long session can be
+        // above the current tick, or inside this launch's window before its START line.
+        write(log, "900000 START Visions of Grandshelt\n900001 ERROR hook failed\n"
+            "1001 START Visions of Grandshelt\n1002 " + ready);
+        check(reader_start(log, started, now) == ReaderStart::Ready, "An error above the current tick was reported.");
+        write(log, "900000 START Visions of Grandshelt\n900001 " + ready + "1001 START Visions of Grandshelt\n");
+        check(reader_start(log, started, now) == ReaderStart::Waiting, "A ready line above the current tick counted.");
+        write(log, "1500 START Visions of Grandshelt\n1501 ERROR hook failed\n"
+            "1001 START Visions of Grandshelt\n1002 " + ready);
+        check(reader_start(log, started, now) == ReaderStart::Ready, "An error before this launch's START line was reported.");
+        write(log, "1500 START Visions of Grandshelt\n1501 " + ready + "1001 START Visions of Grandshelt\n");
+        check(reader_start(log, started, now) == ReaderStart::Waiting, "A ready line before this launch's START line counted.");
+        check(reader_start(dir / "missing.log", started, now) == ReaderStart::Waiting, "A missing log was not treated as waiting.");
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
         fs::remove_all(dir);
