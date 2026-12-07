@@ -2,6 +2,7 @@
 #include <windows.h>
 #include "resonance/Speech.hpp"
 #include <chrono>
+#include <fstream>
 #include <iostream>
 #include <stdexcept>
 using namespace resonance;
@@ -27,6 +28,15 @@ int main(int argc,char** argv) {
         auto output=[&]{char value[4096]{};read(value,sizeof(value));return std::string(value);};
         auto interrupts=[&]{char value[4096]{};read_interrupts(value,sizeof(value));return std::string(value);};
         set_log_path(folder/L"speech-test.log");
+        log("first launch");set_log_path(folder/L"speech-test.log");log("START second launch");log("next line");
+        {
+            std::ifstream previous(folder/L"speech-test.previous.log"),current(folder/L"speech-test.log");
+            std::string old_start,start,next;std::getline(previous,old_start);std::getline(current,start);std::getline(current,next);
+            const auto stamp=start.find(' ')+1;
+            require(old_start.ends_with(" first launch"),"a new log must keep the last one as the previous log");
+            require(start.size()>stamp+20&&start[stamp+4]=='-'&&start[stamp+13]==':'&&start.substr(stamp+20)=="START second launch","the first line of a new log must carry the date and time");
+            require(next.substr(next.find(' ')+1)=="next line","later lines must carry only the tick count");
+        }
         {
             Speech speech(folder);
             std::this_thread::sleep_for(std::chrono::milliseconds(100));
