@@ -27,6 +27,9 @@ inline constexpr double walking_stop_reserve_metres=1.5;
 struct WalkingGroundPolicy { GroundBudget budget; double stop_margin_metres{},brake_reserve_metres{}; };
 std::optional<WalkingGroundPolicy> walking_ground_policy(double speed_world,double velocity_world,
     double braking_world,double world_to_metres);
+// Verified ground at or below this distance stops or holds the walk: the live
+// stop margin, but never less than a step past the brake reserve.
+double walking_stop_metres(double stop_margin_metres,double brake_reserve_metres);
 std::optional<GroundBudget> ground_window_budget(const PathSnapshot&,GroundBudget);
 // Convert a surface budget's physical XY lookahead to the native chord arc
 // used for prefix identity, then fund that local inspection window.
@@ -92,12 +95,17 @@ struct NavigationFrame {
     bool check_route_turns{}; // Require a live swept proof before following each outgoing world-map leg.
     bool hold_floor_turn{}; // Keep approaching the pivot when its outgoing chord could not be checked.
     bool use_beacon{};
+    // Seconds before sample_seconds the mod itself held the game thread for
+    // this frame's checks. Blocked-progress and hold timers skip that time.
+    double stall_seconds{};
 };
 struct RouteBeaconCue {
     double azimuth_degrees{}; // Zero is forward, positive is to the right of the native walking axes.
     double remaining_metres{};
 };
 unsigned route_beacon_interval_ms(double remaining_metres);
+// Time and distance behind a blocked-progress replan or stop, for the log.
+struct NavigationBlockedProgress { double seconds{},metres{}; };
 struct NavigationUpdate {
     NavigationMode mode{NavigationMode::Off};
     std::optional<Vec3> movement; // Unit XY world direction, automatic mode only.
@@ -110,6 +118,7 @@ struct NavigationUpdate {
     std::optional<RouteBeaconCue> beacon;
     bool reached_target{};
     bool stopped_for_projection{};
+    std::optional<NavigationBlockedProgress> blocked_progress;
 };
 
 // Passive stop/arrival notices follow any native caption already queued in this
@@ -158,6 +167,7 @@ private:
     NavigationUpdate arrive(std::string reason);
     NavigationUpdate wait_for_route(const std::string& reason);
     std::size_t advance_waypoint(Vec3 position,double scale,const GroundCoverage* ground,bool follow_outgoing=false) const;
+    void credit_stall(const NavigationFrame&);
     NavigationMode mode_{NavigationMode::Off};
     std::string world_,player_,target_;
     bool announced_{},waiting_for_route_{},retried_blockage_{},beacon_audio_{};
@@ -171,6 +181,9 @@ private:
     double ground_hold_sample_{-1}; // First frame of a hold beside a grazing obstruction, or -1.
     double ground_rest_sample_{-1}; // Last 0.1-metre movement during that hold.
     Vec3 ground_hold_position_;
+    double ground_hold_remaining_{}; // Route metres left at the last rest anchor.
+    Vec3 ground_hold_end_;           // Where the held ground check ended.
+    double stall_credited_{-1};      // Latest sample whose stall time is credited.
     std::uint64_t path_id_{};
     Vec3 progress_position_;
 };
