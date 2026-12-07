@@ -22,6 +22,8 @@ std::optional<WalkingYawSource> walking_yaw_source(const WalkingBasisFlags&);
 std::optional<WalkingAxes> walking_axes(double yaw_degrees);
 std::optional<Vec3> walking_stick(Vec3 direction,const WalkingAxes&);
 inline constexpr double navigation_path_max_age=.6;
+// Fixed reaction and position part of the walking stop margin, metres.
+inline constexpr double walking_stop_reserve_metres=1.5;
 struct WalkingGroundPolicy { GroundBudget budget; double stop_margin_metres{}; };
 std::optional<WalkingGroundPolicy> walking_ground_policy(double speed_world,double velocity_world,
     double braking_world,double world_to_metres);
@@ -164,6 +166,8 @@ private:
     std::vector<Vec3> points_;
     std::size_t waypoint_{1};
     double path_sample_{-1},last_sample_{-1},progress_sample_{};
+    double ground_hold_sample_{-1}; // Start of rest beside a grazing obstruction, or -1.
+    Vec3 ground_hold_position_;
     std::uint64_t path_id_{};
     Vec3 progress_position_;
 };

@@ -2973,6 +2973,7 @@ std::optional<GroundCoverage> ordinary_ground_path(UObject* pawn,UObject* librar
                     if(checked&&checked->limit==GroundLimit::Obstruction&&contact) {
                         capsule_failure="capsule contact at "+coordinates(contact->from)+" to "+coordinates(contact->to)+
                             " normal="+coordinates(contact->normal)+" penetrating="+std::to_string(contact->penetrating);
+                        checked->penetrating_contact=contact->penetrating;
                     }
                     return checked;
                 };
@@ -8155,8 +8156,14 @@ void UnrealReader::movement_tick() {
         update=navigation_.observe(frame);
     }
     if(update.stopped_auto&&previous_leg) {
+        const auto velocity=read<Vec3>(object(guard.pawn,L"CharacterMovement"),L"Velocity",L"StructProperty");
         log("NAV stop sample from="+coordinates(frame.position)+" previous_waypoint="+coordinates(previous_leg->second)+
-            " path_id="+std::to_string(frame.path_id)+" points="+std::to_string(frame.path.points.size()));
+            " path_id="+std::to_string(frame.path_id)+" points="+std::to_string(frame.path.points.size())+
+            (frame.ground?" limit="+std::to_string(static_cast<int>(frame.ground->limit))+
+                " penetrating="+std::to_string(frame.ground->penetrating_contact):"")+
+            (update.movement_ground_metres?" remaining="+std::to_string(*update.movement_ground_metres):"")+
+            " margin="+std::to_string(frame.ground_stop_margin_metres)+
+            (velocity?" speed="+std::to_string(std::hypot(velocity->x,velocity->y,velocity->z)/frame.path.world_to_metres):""));
     }
     if(automatic&&update.mode==NavigationMode::Off) {
         const bool needs_ground_recheck=frame.path.valid&&(update.stopped_for_projection||!frame.ground||

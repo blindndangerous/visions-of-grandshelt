@@ -315,6 +315,46 @@ void arrival_and_explicit_mode_switch() {
 NavigationFrame at(double now,Vec3 position,std::vector<Vec3> points) {
     auto f=frame(now,position);f.path.points=std::move(points);checked_ground(f);return f;
 }
+NavigationFrame obstructed(double now,Vec3 position,double margin,bool penetrating=false,GroundLimit limit=GroundLimit::Obstruction) {
+    // Verified ground ends 1 metre into the second leg, 3 metres along the route.
+    auto f=frame(now,position);
+    f.ground=GroundCoverage{1,{2,.25},{-200,100,0},3,false,limit,10};
+    f.ground->penetrating_contact=penetrating;
+    f.ground_stop_margin_metres=margin;
+    return f;
+}
+void grazing_obstruction_holds_before_stopping() {
+    NavigationFollower nav;
+    require(nav.start(Mode::Automatic,frame()).movement.has_value(),"clear ground starts walking");
+    auto out=nav.observe(obstructed(.1,{0,0,0},3.5));
+    require(out.mode==Mode::Automatic&&!out.movement&&!out.stopped_auto&&out.speech.empty(),
+        "a grazing contact inside the live braking margin holds input instead of stopping");
+    out=nav.observe(obstructed(.6,{-30,0,0},3.5));
+    require(out.mode==Mode::Automatic&&!out.movement&&!out.stopped_auto,"a player still coasting keeps the hold open");
+    out=nav.observe(obstructed(1.2,{-30,0,0},1.5));
+    require(out.mode==Mode::Automatic&&out.movement&&out.movement_ground_metres&&near(*out.movement_ground_metres,2.7-1.5),
+        "at rest the shorter margin resumes walking and the speed limit keeps the fixed reserve");
+    out=nav.observe(obstructed(2,{-30,0,0},3));
+    require(out.mode==Mode::Automatic&&!out.movement,"a later grazing contact holds again");
+    out=nav.observe(obstructed(2.5,{-30,0,0},3));
+    require(out.mode==Mode::Automatic&&!out.movement&&out.speech.empty(),"less than a second at rest keeps waiting for a replan");
+    out=nav.observe(obstructed(3.01,{-30,0,0},3));
+    require(out.mode==Mode::Off&&out.stopped_auto&&speech(out).find("ground ahead is blocked")!=std::string::npos,
+        "a second at rest against the same obstruction announces the block");
+    require(out.movement_ground_metres&&near(*out.movement_ground_metres,2.7),"the ground stop reports its remaining verified distance");
+
+    NavigationFollower penetrating;penetrating.start(Mode::Automatic,frame());
+    out=penetrating.observe(obstructed(.1,{0,0,0},3.5,true));
+    require(out.mode==Mode::Off&&out.stopped_auto&&speech(out).find("ground ahead is blocked")!=std::string::npos,
+        "a penetrating contact is a real block and stops at once");
+    NavigationFollower surface;surface.start(Mode::Automatic,frame());
+    out=surface.observe(obstructed(.1,{0,0,0},3.5,false,GroundLimit::Surface));
+    require(out.mode==Mode::Off&&out.stopped_auto,"other ground limits keep stopping at the margin");
+    NavigationFollower held_start;
+    out=held_start.start(Mode::Automatic,obstructed(0,{0,0,0},3.5));
+    require(out.mode==Mode::Automatic&&!out.movement&&speech(out).find("Automatic walking on")!=std::string::npos,
+        "starting beside a grazing contact still confirms the mode");
+}
 void surface_following_corridor_and_progress() {
     auto pending=frame();pending.ground->requires_surface=true;NavigationFollower unfinished;
     require(unfinished.start(Mode::Automatic,pending).mode==Mode::Off,"coarse slope relaxation is not sufficient proof for automatic movement");
@@ -836,7 +876,7 @@ void directional_beacon() {
 int main() {
     try {
         native_walking_basis();activation_endpoint_arrival();native_agent_and_speed_policy();capsule_speed_bound();manual_and_auto();corners_and_replanning();cancellation_guards();freshness_blocking_and_geometry();arrival_and_explicit_mode_switch();
-        chatter_and_turns();manual_without_ground_proof();active_target_following();native_route_failure_feedback();target_read_failure_feedback();speech_output_priority();surface_following_corridor_and_progress();
+        chatter_and_turns();manual_without_ground_proof();active_target_following();native_route_failure_feedback();target_read_failure_feedback();speech_output_priority();grazing_obstruction_holds_before_stopping();surface_following_corridor_and_progress();
         verified_capsule_routes();walking_path_around_a_town_building();nearby_target_does_not_require_a_route();capsule_route_renewal_keeps_the_turn();
         slow_progress_into_a_narrow_interaction();reroute_from_live_position();directional_beacon();manual_beacon_tracks_live_position();rowing_around_obstacles();
         std::cout<<"Navigation follower checks passed\n";return 0;

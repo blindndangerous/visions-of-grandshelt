@@ -39,7 +39,7 @@ std::optional<WalkingGroundPolicy> walking_ground_policy(double speed_world,doub
     const double braking=braking_world/scale;
     // Ignore positive friction: deceleration alone gives a conservative stopping
     // distance. Include reaction and position margins without changing physics.
-    const auto stopping_margin=[&](double pace){return 1.5+pace*.1+(pace/braking)*pace*.5;};
+    const auto stopping_margin=[&](double pace){return walking_stop_reserve_metres+pace*.1+(pace/braking)*pace*.5;};
     const double margin=stopping_margin(speed);
     // Plan for full speed. The native walking pulse limits acceleration to
     // the verified distance, so stopping the current walk uses live speed.
@@ -119,6 +119,7 @@ constexpr double arrival_radius=.5;
 constexpr double origin_radius=2;
 constexpr double progress_distance=.1;
 constexpr double blocked_seconds=1.5;
+constexpr double ground_hold_seconds=1;    // Rest beside a grazing obstruction before announcing it.
 constexpr double corner_tolerance=.3;      // Same next route point across replans, metres.
 constexpr double endpoint_tolerance=1;     // Endpoint jitter or slow target drift, metres.
 constexpr double rejoin_vertex_tolerance=.01; // Avoid a synthetic edge beside the original native vertex.
@@ -580,7 +581,7 @@ NavigationUpdate NavigationFollower::start(NavigationMode requested,const Naviga
                 message+=" "+trf("Walking route is {0} metres.",{std::to_string(std::lround(metres))});
         }
         if(!out.speech.empty())out.speech.front().text=message+" "+out.speech.front().text;
-        else if(out.beacon||out.floor_turn_waypoint)out.speech.push_back({message,true});
+        else if(out.beacon||out.floor_turn_waypoint||ground_hold_sample_>=0)out.speech.push_back({message,true});
     }
     return out;
 }
@@ -602,6 +603,7 @@ NavigationUpdate NavigationFollower::stop(std::string reason) {
     beacon_audio_=false;
     waiting_for_route_=false;retried_blockage_=false;
     points_.clear();waypoint_=1;path_sample_=-1;last_sample_=-1;progress_sample_=0;progress_position_={};path_id_=0;
+    ground_hold_sample_=-1;ground_hold_position_={};
     return out;
 }
 void NavigationFollower::pause() {
@@ -740,12 +742,28 @@ NavigationUpdate NavigationFollower::observe(const NavigationFrame& f,bool expli
         const auto progress=location?(f.ground->follow_surface?horizontal_arc_metres(f.path,*location):route_arc_metres(f.path,*location)):std::nullopt;
         const auto end=f.ground->follow_surface?horizontal_arc_metres(f.path,f.ground->end):route_arc_metres(f.path,f.ground->end);
         if(!progress||!end||*end-*progress<=f.ground_stop_margin_metres) {
+            // A grazing capsule contact often clears after the walker slows
+            // and the route is planned again. Release input and keep the
+            // regular route refreshes running; announce only after a second at rest.
+            if(progress&&end&&f.ground->limit==GroundLimit::Obstruction&&!f.ground->penetrating_contact) {
+                if(ground_hold_sample_<0||distance(f.position,ground_hold_position_)/scale>=progress_distance) {
+                    ground_hold_position_=f.position;ground_hold_sample_=f.sample_seconds;
+                }
+                if(f.sample_seconds-ground_hold_sample_<ground_hold_seconds) {
+                    progress_position_=f.position;progress_sample_=f.sample_seconds;
+                    return {.mode=mode_};
+                }
+            }
             auto out=stop(ground_stop_reason(f.ground->limit));
             out.stopped_for_projection=f.ground->limit==GroundLimit::Projection;
+            if(progress&&end)out.movement_ground_metres=*end-*progress;
             return out;
         }
-        movement_ground_metres=*end-*progress;
+        // Brake for the fixed part of the stop margin as well, so rising
+        // speed cannot grow the margin past the verified ground.
+        movement_ground_metres=*end-*progress-std::min(walking_stop_reserve_metres,f.ground_stop_margin_metres);
     }
+    ground_hold_sample_=-1;
     if(mode_==NavigationMode::Automatic) {
         auto moved=distance(f.position,progress_position_)/scale;
         auto minimum_progress=std::min(progress_distance,f.arrival_metres);
