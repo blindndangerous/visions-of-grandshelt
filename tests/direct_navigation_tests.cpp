@@ -5,6 +5,7 @@
 #include <cstring>
 #include <iostream>
 #include <limits>
+#include <new>
 #include <stdexcept>
 #include <utility>
 using namespace resonance;
@@ -129,13 +130,94 @@ void session_failed_validation_fails_safe() {
     require(session.raycast({1,2,0},{3,4,0})&&rays==3&&session.stats().validations==4,
         "a restored callback that passed is reused by the next ray");
 }
+// Pin each pointer slot and each page check alone, on a session that has
+// already passed one ray. A changed slot is validated again; a bad page gives
+// no result and no native call.
+// Bodies differ from destroy and erase, so the linker cannot fold them into one address.
+void __fastcall other_destroy(void* p){static_cast<Controller*>(p)->destroyed+=2;}
+void __fastcall other_erase(void* p,unsigned){static_cast<Controller*>(p)->deleted+=2;}
+bool __fastcall other_ray(void* m,const Vec3* a,const Vec3* b,Vec3* hit,void* more,Shared* copy,const void* querier){
+    return ray(m,a,b,hit,more,copy,querier);
+}
+struct LiveSession {
+    RaySession session{mesh.data()};
+    LiveSession(){reset();require(session.raycast({1,2,0},{3,4,0})&&rays==1&&session.stats().validations==1,"a live session starts with one good ray");}
+    bool passes_after_validation(std::size_t validations) {
+        const int before=rays;const auto result=session.raycast({1,2,0},{3,4,0});
+        return result&&!*result&&rays==before+1&&session.stats().validations==validations;
+    }
+    bool fails_without_native_call() {
+        const int before=rays;return !session.raycast({1,2,0},{3,4,0})&&rays==before;
+    }
+};
+// A page whose protection changes while its address stays the same.
+struct Page {
+    void* p{VirtualAlloc(nullptr,4096,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE)};
+    Page(){require(p!=nullptr,"test page");}
+    ~Page(){VirtualFree(p,0,MEM_RELEASE);}
+    void protect(DWORD protection){DWORD old{};require(VirtualProtect(p,4096,protection,&old)!=0,"test page protection");}
+};
+void session_revalidates_each_slot_alone() {
+    {LiveSession live;put(mesh,0x378,reinterpret_cast<void*>(&other_ray));
+     require(live.passes_after_validation(2),"a new ray callback alone is validated again");}
+    {LiveSession live;static int object{};put(mesh,0x400,static_cast<void*>(&object));
+     require(live.passes_after_validation(2),"a new filter object alone is validated again");}
+    {LiveSession live;Controller replacement{controller_vtable.data(),1,1,0,0};
+     put(mesh,0x408,static_cast<void*>(&replacement));
+     const bool passed=live.passes_after_validation(2)&&replacement.strong==1;reset();
+     require(passed,"a new filter controller alone is validated again");}
+    {LiveSession live;auto moved=controller_vtable;filter.vtable=moved.data();
+     const bool passed=live.passes_after_validation(2);filter.vtable=controller_vtable.data();
+     require(passed,"a moved vtable with the same functions is validated again");}
+    {LiveSession live;controller_vtable[0]=reinterpret_cast<void*>(&other_destroy);
+     const bool passed=live.passes_after_validation(2);controller_vtable[0]=reinterpret_cast<void*>(&destroy);
+     require(passed,"a new destroy entry alone is validated again");}
+    {LiveSession live;controller_vtable[1]=reinterpret_cast<void*>(&other_erase);
+     const bool passed=live.passes_after_validation(2);controller_vtable[1]=reinterpret_cast<void*>(&erase);
+     require(passed,"a new erase entry alone is validated again");}
+}
+void session_rejects_each_bad_pointer_alone() {
+    {LiveSession live;filter.weak=0;const bool failed=live.fails_without_native_call();filter.weak=1;
+     require(failed,"a weak count of zero gives no ray");}
+    {LiveSession live;filter.strong=-1;const bool failed=live.fails_without_native_call();filter.strong=1;
+     require(failed,"a negative strong count gives no ray");}
+    {LiveSession live;std::array<void*,2> table{mesh.data(),reinterpret_cast<void*>(&erase)};filter.vtable=table.data();
+     const bool failed=live.fails_without_native_call()&&live.fails_without_native_call()&&live.session.stats().validations==3;
+     filter.vtable=controller_vtable.data();
+     require(failed,"a vtable whose destroy is not executable gives no ray and is validated again");}
+    {LiveSession live;std::array<void*,2> table{reinterpret_cast<void*>(&destroy),mesh.data()};filter.vtable=table.data();
+     const bool failed=live.fails_without_native_call()&&live.fails_without_native_call()&&live.session.stats().validations==3;
+     filter.vtable=controller_vtable.data();
+     require(failed,"a vtable whose erase is not executable gives no ray and is validated again");}
+    // Last: a cached pass on this controller would write its count and fault.
+    {LiveSession live;Page page;auto* const locked=new(page.p) Controller{controller_vtable.data(),1,1,0,0};
+     page.protect(PAGE_READONLY);put(mesh,0x408,static_cast<void*>(locked));
+     const bool failed=live.fails_without_native_call()&&live.fails_without_native_call()&&live.session.stats().validations==3;
+     reset();
+     require(failed,"a controller on a read-only page gives no ray and is validated again");}
+}
+// The one-shot raycast keeps no state: page protection is checked on every call.
+void one_shot_raycast_validates_every_call() {
+    reset();Page page;
+    static_cast<unsigned char*>(page.p)[0]=0xc3;page.protect(PAGE_EXECUTE_READ);
+    std::array<void*,2> table{page.p,reinterpret_cast<void*>(&erase)};filter.vtable=table.data();
+    const auto first=raycast(mesh.data(),{1,2,0},{3,4,0});
+    page.protect(PAGE_READONLY);
+    const auto second=raycast(mesh.data(),{1,2,0},{3,4,0});
+    filter.vtable=controller_vtable.data();
+    require(first&&!*first&&!second&&rays==1,"a one-shot ray validates again and fails once destroy is not executable");
+}
 int ray_session_failures() {
     int failures=0;
-    for(const auto& [name,test]:std::array<std::pair<const char*,void(*)()>,3>{{
+    // Stop at the first failure: a later case may fault if an earlier one failed.
+    for(const auto& [name,test]:std::array<std::pair<const char*,void(*)()>,6>{{
             {"session_validates_once",session_validates_once},
             {"session_revalidates_a_changed_slot",session_revalidates_a_changed_slot},
-            {"session_failed_validation_fails_safe",session_failed_validation_fails_safe}}}) {
-        try{test();}catch(const std::exception& e){++failures;std::cerr<<"FAIL "<<name<<": "<<e.what()<<std::endl;}
+            {"session_failed_validation_fails_safe",session_failed_validation_fails_safe},
+            {"session_revalidates_each_slot_alone",session_revalidates_each_slot_alone},
+            {"one_shot_raycast_validates_every_call",one_shot_raycast_validates_every_call},
+            {"session_rejects_each_bad_pointer_alone",session_rejects_each_bad_pointer_alone}}}) {
+        try{test();}catch(const std::exception& e){++failures;std::cerr<<"FAIL "<<name<<": "<<e.what()<<std::endl;break;}
     }
     return failures;
 }

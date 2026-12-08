@@ -494,6 +494,13 @@ void ray_session_revalidates_a_changed_slot() {
     session::Native moved;
     const auto swapped=session::run(moved,true,[](std::size_t ray,session::Native& native){if(ray==200)native.slots[1]=&session::replaced;});
     require(session::equal(session::per_ray(),swapped)&&moved.validated==2,"a changed pointer slot is validated again before its ray");
+    for(std::size_t slot=0;slot<RaySlots{}.size();++slot) {
+        RayValidation validation;session::Native native;
+        const auto check=[&]{return validation.check(native.slots,[&](const RaySlots&){++native.validated;return native.valid;});};
+        require(check()&&check()&&native.validated==1,"unchanged slots are validated once");
+        native.slots[slot]=&session::replaced;
+        require(check()&&native.validated==2,"each pointer slot alone is validated again when it changes");
+    }
 }
 void ray_session_failed_validation_reports_no_ray() {
     const auto full=session::per_ray();
