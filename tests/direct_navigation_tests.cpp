@@ -100,6 +100,8 @@ void session_validates_once() {
     require(rays==1000&&session.stats().rays==1000,"a session calls the native ray once per ray");
     require(session.stats().validations==1,"a session validates its ray pointers once for 1000 rays");
     require(session.stats().ray_us>=session.stats().validate_us,"validation time is part of ray time");
+    require(session.stats().max_ray_us>0&&session.stats().max_ray_us<=session.stats().ray_us,
+        "the slowest ray is part of ray time");
 }
 void session_revalidates_a_changed_slot() {
     reset();RaySession session(mesh.data());

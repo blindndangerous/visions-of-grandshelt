@@ -221,7 +221,10 @@ std::optional<bool> RaySession::raycast(Vec3 start,Vec3 end,Vec3* impact,Surface
     const auto started=std::chrono::steady_clock::now();
     struct Timer {
         RayStats& stats;std::chrono::steady_clock::time_point started;
-        ~Timer(){stats.ray_us+=std::chrono::duration<double,std::micro>(std::chrono::steady_clock::now()-started).count();}
+        ~Timer() {
+            const auto us=std::chrono::duration<double,std::micro>(std::chrono::steady_clock::now()-started).count();
+            stats.ray_us+=us;stats.max_ray_us=std::max(stats.max_ray_us,us);
+        }
     } timer{validation_.stats,started};
     auto* const mesh=mesh_;
     if(!finite(start)||!finite(end))return {};

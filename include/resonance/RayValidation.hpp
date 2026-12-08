@@ -7,8 +7,9 @@ namespace resonance {
 // Work done by the native mesh rays of one ground check. ray_us is the wall
 // time of whole ray calls, validation included; validate_us is the part spent
 // in full pointer validation. rays counts native ray calls, reverse retries
-// included; validations counts full validations.
-struct RayStats {std::size_t rays{},validations{};double ray_us{},validate_us{};};
+// included; validations counts full validations. max_ray_us is the slowest
+// single ray call.
+struct RayStats {std::size_t rays{},validations{};double ray_us{},validate_us{},max_ray_us{};};
 // The native pointers a mesh ray reads before it calls the game: the ray
 // callback, the default filter object and controller, and the controller's
 // vtable with its destroy and erase entries.
