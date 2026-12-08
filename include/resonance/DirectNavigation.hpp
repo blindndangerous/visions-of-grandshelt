@@ -44,7 +44,10 @@ struct SurfaceRayRetry {double max_length{};std::size_t remaining{};};
 // the forward native impact position, including when the segment reaches its end.
 std::optional<bool> raycast(void* mesh,Vec3 start,Vec3 end,Vec3* hit=nullptr,SurfaceRayRetry* retry=nullptr);
 // The rays of one synchronous check on one mesh, on the game thread. Each ray
-// reads the native pointers again. A ray whose pointers fail reports no result.
+// reads the native pointers and reference counts again. Page protection is
+// checked on the first ray and again only when a pointer value changes, so a
+// session must not outlive one check, for example by being kept across frames.
+// A ray whose pointers fail reports no result.
 class RaySession {
 public:
     explicit RaySession(void* mesh):mesh_(mesh){}
